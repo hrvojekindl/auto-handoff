@@ -37,6 +37,10 @@ then `/plugin install auto-handoff@auto-handoff`.
 New sessions load it, and your status line ends with a dim `⇄ handoff` while
 it is on. Type `/handoff` to see where it stands.
 
+There is nothing to configure: it runs on its defaults (on, threshold 70%).
+If the install says its options are not yet set, that only means you haven't
+changed them; see [Settings](#settings) to do so.
+
 ## What happens
 
 1. **Watch.** After each of the main session's tool calls and at the end of
