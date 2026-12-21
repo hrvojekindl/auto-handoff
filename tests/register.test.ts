@@ -57,6 +57,8 @@ type World = {
   commands: { name: string; description: string; argumentHint?: string }[]
   /** No response yet: the context has not been measured. */
   isUnmeasured?: boolean
+  /** The next `$.fs.stat` says it is reached, then waits: a hook still in flight when another fires. */
+  holdStat?: { reached: () => void; until: Promise<void> }
 }
 
 /**
@@ -178,7 +180,13 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
     return { text: '' }
   })
   on('fs.exists', (_$, e) => ({ value: w.files.has((e as { path: string }).path) }))
-  on('fs.stat', (_$, e) => {
+  on('fs.stat', async (_$, e) => {
+    const hold = w.holdStat
+    w.holdStat = undefined
+    if (hold) {
+      hold.reached()
+      await hold.until
+    }
     const f = w.files.get((e as { path: string }).path)
     if (!f) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
     return { value: { kind: 'file', size: f.data.length, mtimeMs: f.mtimeMs, isLink: false } }
@@ -658,6 +666,40 @@ describe('register, clearing', () => {
     await w.clock.advance(5_000)
     expect(w.clears).toBe(1)
     expect(w.submitted.filter(x => x.text.includes(path) && x.text.includes('fresh session continuing'))).toHaveLength(1)
+  })
+
+  test("a background task's prompt that arrives while the wrap-up turn's end is still being handled is told too", async ($, on) => {
+    const w = world(on, 71)
+    on('session.state', (_$, e) => ({ status: e.status }))
+    await $.session.start(SESSION)
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    await w.clock.settle()
+    const path = pathIn(ran.context)!
+    w.files.set(path, { data: '# handoff', mtimeMs: Number.MAX_SAFE_INTEGER })
+    let release = () => {}
+    let reached = () => {}
+    const isReached = new Promise<void>(resolve => (reached = resolve))
+    w.holdStat = { reached, until: new Promise<void>(resolve => (release = resolve)) }
+    const ending = $.turn.complete(TURN_END)
+    await isReached
+    await $.session.state({ status: 'busy' } as never)
+    const entered = await $.prompt.submit(NOTIFICATION)
+    release()
+    await ending
+    expect(entered.context?.join('\n')).toContain(path)
+    await $.turn.complete({ ...TURN_END, turnId: 't2' })
+    await $.session.state({ status: 'idle' } as never)
+    await w.clock.advance(5_000)
+    expect(w.clears).toBe(1)
+  })
+
+  test("a background task's prompt during the wrap-up, before the handoff is written, is passed on as it is", async ($, on) => {
+    const w = world(on, 71)
+    await $.session.start(SESSION)
+    await $.tool.call({ tool: 'Bash', command: 'make' })
+    await w.clock.settle()
+    const entered = await $.prompt.submit(NOTIFICATION)
+    expect(entered.context).toBeUndefined()
   })
 
   test('a message from the person before the clear still calls it off', async ($, on) => {

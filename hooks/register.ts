@@ -417,6 +417,18 @@ async function isHandoffWritten($: EngineInterface, ctx: Ctx): Promise<boolean> 
   }
 }
 
+/**
+ * The handoff is written and the clear follows the turn under way. Not from
+ * the phase alone: a prompt the engine takes off its queue as the wrap-up turn
+ * ends can come while that turn's end is still being handled, the phase still
+ * `wrapping`.
+ */
+async function isClearNext($: EngineInterface, ctx: Ctx): Promise<boolean> {
+  const { phase } = ctx.state
+  if (phase === 'clearing') return true
+  return (phase === 'wrapping' || phase === 'reminded') && (await isHandoffWritten($, ctx))
+}
+
 async function registerCommand($: EngineInterface): Promise<void> {
   try {
     await $.command.register({
@@ -584,7 +596,7 @@ export function register(on: On, options: PluginOptions): void {
       return next(e)
     }
     const path = ctx.state.handoffPath
-    if (ctx.state.phase !== 'clearing' || path === undefined || e.command !== undefined) return next(e)
+    if (path === undefined || e.command !== undefined || !(await isClearNext($, ctx))) return next(e)
     return next({ ...e, context: [...(e.context ?? []), clearingText(path)] })
   })
 
