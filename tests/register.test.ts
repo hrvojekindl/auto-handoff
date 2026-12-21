@@ -993,6 +993,47 @@ describe('register, status mark', () => {
     expect(await statusLine($, w)).toContain('\x1b[31m⇄ handoff off')
   })
 
+  test('/handoff off dims the line; /handoff on brings the colours back', async ($, on) => {
+    const w = world(on, 10)
+    await $.session.start(SESSION)
+    await slash($, 'off')
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[2m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ off\x1b[0m')
+    await slash($, 'on')
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ handoff\x1b[0m')
+  })
+
+  test('off with fillBar: false: the off mark alone', { options: { enabled: false, fillBar: false } }, async ($, on) => {
+    const w = world(on, 10)
+    await $.session.start(SESSION)
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[2m⇄ off\x1b[0m')
+  })
+
+  test('off before the first response: the off mark alone', { options: { enabled: false } }, async ($, on) => {
+    const w = world(on, 10)
+    w.isUnmeasured = true
+    await $.session.start(SESSION)
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[2m⇄ off\x1b[0m')
+  })
+
+  test('off over a stood-down session shows off', async ($, on) => {
+    const w = world(on, 10)
+    await $.session.start(SESSION)
+    await slash($, 'off')
+    w.progress = { phase: 'stood_down' }
+    const line = await statusLine($, w)
+    expect(line).toContain('\x1b[2m⇄ off')
+    expect(line).not.toContain('\x1b[31m')
+  })
+
+  test('a handoff asked for while off shows wrapping up, in colour', { options: { enabled: false } }, async ($, on) => {
+    const w = world(on, 10)
+    await $.session.start(SESSION)
+    await slash($, 'now')
+    const line = await statusLine($, w)
+    expect(line).toContain('\x1b[33m⇄ wrapping up')
+    expect(line).toContain('\x1b[32m█')
+  })
+
   test('no status output: the mark alone', async ($, on) => {
     const w = world(on, 10)
     await $.session.start(SESSION)
@@ -1131,10 +1172,10 @@ describe('register, disabled', () => {
     expect(w.submitted).toEqual([])
   })
 
-  test('disabled: no mark', { options: { enabled: false } }, async ($, on) => {
+  test('disabled: the bar and the mark stay, dim, the mark saying off', { options: { enabled: false } }, async ($, on) => {
     const w = world(on, 10)
     await $.session.start(SESSION)
-    expect(await statusLine($, w)).toBe('A │ B')
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[2m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ off\x1b[0m')
   })
 })
 
@@ -1178,13 +1219,6 @@ describe('register, /handoff off, on and threshold', () => {
     await $.session.compact({ trigger: 'auto', messages: SUMMARY })
     await w.clock.settle()
     expect(told).toBeUndefined()
-  })
-
-  test('off: the status line has no mark', async ($, on) => {
-    const w = world(on, 10)
-    await $.session.start(SESSION)
-    await slash($, 'off')
-    expect(await statusLine($, w)).toBe('A │ B')
   })
 
   test('on again: the mark is back, and the threshold hands off', async ($, on) => {

@@ -130,10 +130,11 @@ setting.
 | `⇄ handoff` (dim) | watching |
 | `⇄ wrapping up`, `⇄ clearing` (yellow) | a handoff is under way |
 | `⇄ handoff off` (red) | stood down for this session; compaction takes over |
+| `⇄ off` (dim, with a dim fill bar) | turned off for this session (in your settings, or with `/handoff off`) |
 
-No mark (and no fill bar) means the plugin isn't loaded or is turned off (in
-your settings, or with `/handoff off`). In a window too narrow for it, the mark
-moves to a row of its own.
+Turned off, the fill bar and the mark stay, dimmed, so you still see how full
+the context is: `█████░░░░░ 52% ⇄ off`. No mark at all means the plugin isn't
+loaded. In a window too narrow for it, the mark moves to a row of its own.
 
 ## Settings
 

@@ -22,6 +22,11 @@ describe('fill bar', () => {
     expect(barOf(49, 70)).toBe(GREEN('████░░░░░░ 49%'))
   })
 
+  test('dim: the bar and percentage without the threshold colours', () => {
+    expect(barOf(55, 60, true)).toBe(DIM('█████░░░░░ 55%'))
+    expect(barOf(95, 60, true)).toBe(DIM('█████████░ 95%'))
+  })
+
   test('coloured by how near the threshold it is: yellow from 50, orange 10 points short, red at it', () => {
     expect(barOf(50, 70)).toBe(AMBER('█████░░░░░ 50%'))
     expect(barOf(59, 70)).toBe(AMBER('█████░░░░░ 59%'))

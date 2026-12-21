@@ -1,7 +1,7 @@
 /**
  * The mark at the end of the person's status line: how full the context is,
- * whether the plugin is active and what it is doing, at a glance. No mark at
- * all means the plugin is not loaded, or is turned off.
+ * whether the plugin is active and what it is doing, at a glance. Turned off,
+ * it stays, dim, and says so; no mark at all means the plugin is not loaded.
  */
 
 const DIM = '\x1b[2m'
@@ -20,20 +20,25 @@ const SEGMENTS = 10
 /**
  * The context fill as a bar of ten segments and its percentage, coloured by
  * how near the handoff threshold it is: green, yellow from 50%, orange from
- * 10 points short of the threshold, red from the threshold on.
+ * 10 points short of the threshold, red from the threshold on; dim, with no
+ * colour, while the plugin is off.
  *
  * @param percent the fill, as `/context` shows it; drawn within 0..100
  * @param threshold the threshold in force
+ * @param isDim the plugin is off: no threshold colours
  */
-export function barOf(percent: number, threshold: number): string {
+export function barOf(percent: number, threshold: number, isDim = false): string {
   const used = Math.max(0, Math.min(100, Math.round(percent)))
   const filled = Math.floor(used / (100 / SEGMENTS))
   const bar = `${'█'.repeat(filled)}${'░'.repeat(SEGMENTS - filled)}`
-  const colour = used >= threshold ? RED : used >= threshold - 10 ? ORANGE : used >= 50 ? YELLOW : GREEN
+  const colour = isDim ? DIM : used >= threshold ? RED : used >= threshold - 10 ? ORANGE : used >= 50 ? YELLOW : GREEN
   return `${colour}${bar} ${used}%${RESET}`
 }
 
 const WATCHING = `${DIM}⇄ handoff${RESET}`
+
+/** The mark while the plugin is off for the session and no handoff is under way. */
+export const OFF_MARK = `${DIM}⇄ off${RESET}`
 
 /** The phases that say something other than "watching". */
 const MARKS: Record<string, string> = {
