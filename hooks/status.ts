@@ -1,16 +1,37 @@
 /**
- * The mark at the end of the person's status line: whether the plugin is
- * active and what it is doing, at a glance. No mark at all means the plugin
- * is not loaded, or is turned off.
+ * The mark at the end of the person's status line: how full the context is,
+ * whether the plugin is active and what it is doing, at a glance. No mark at
+ * all means the plugin is not loaded, or is turned off.
  */
 
 const DIM = '\x1b[2m'
+const GREEN = '\x1b[32m'
 const YELLOW = '\x1b[33m'
+const ORANGE = '\x1b[38;5;208m'
 const RED = '\x1b[31m'
 const RESET = '\x1b[0m'
 
-/** Between the line and the mark: a bar, as status lines commonly separate their parts. */
-const SEPARATOR = ' │ '
+/** Between the line and the mark, and between the mark's parts: a bar, as status lines commonly separate theirs. */
+export const SEPARATOR = ' │ '
+
+/** The fill bar's segments: one per ten points. */
+const SEGMENTS = 10
+
+/**
+ * The context fill as a bar of ten segments and its percentage, coloured by
+ * how near the handoff threshold it is: green, yellow from 50%, orange from
+ * 10 points short of the threshold, red from the threshold on.
+ *
+ * @param percent the fill, as `/context` shows it; drawn within 0..100
+ * @param threshold the threshold in force
+ */
+export function barOf(percent: number, threshold: number): string {
+  const used = Math.max(0, Math.min(100, Math.round(percent)))
+  const filled = Math.floor(used / (100 / SEGMENTS))
+  const bar = `${'█'.repeat(filled)}${'░'.repeat(SEGMENTS - filled)}`
+  const colour = used >= threshold ? RED : used >= threshold - 10 ? ORANGE : used >= 50 ? YELLOW : GREEN
+  return `${colour}${bar} ${used}%${RESET}`
+}
 
 const WATCHING = `${DIM}⇄ handoff${RESET}`
 

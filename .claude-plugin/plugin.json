@@ -29,6 +29,13 @@
       "description": "Context fill, as a percentage of the window (as /context shows it), at which Claude wraps up and hands off. 10 to 94; default 70. /handoff threshold N changes it for one session.",
       "required": false,
       "default": "70"
+    },
+    "fillBar": {
+      "type": "boolean",
+      "title": "Auto-handoff fill bar",
+      "description": "Show the context fill as a bar at the end of the status line, before the ⇄ mark: green, yellow from 50%, orange 10 points short of the threshold, red from it.",
+      "required": false,
+      "default": true
     }
   },
   "types": "./types/index.d.ts"

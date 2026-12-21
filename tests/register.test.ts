@@ -753,10 +753,31 @@ describe('register, auto update', () => {
 })
 
 describe('register, status mark', () => {
-  test('a watching session ends the status line with the mark', async ($, on) => {
+  test('a watching session ends the status line with the fill bar and the mark', async ($, on) => {
+    const w = world(on, 10)
+    await $.session.start(SESSION)
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m │ \x1b[2m⇄ handoff\x1b[0m')
+  })
+
+  test('fillBar: false leaves the bar out', { options: { fillBar: false } }, async ($, on) => {
     const w = world(on, 10)
     await $.session.start(SESSION)
     expect(await statusLine($, w)).toBe('A │ B │ \x1b[2m⇄ handoff\x1b[0m')
+  })
+
+  test('before the first response the fill is not known: the mark alone', async ($, on) => {
+    const w = world(on, 10)
+    w.isUnmeasured = true
+    await $.session.start(SESSION)
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[2m⇄ handoff\x1b[0m')
+  })
+
+  test("the bar's colours follow the threshold in force", { options: { threshold: '60' } }, async ($, on) => {
+    const w = world(on, 55)
+    await $.session.start(SESSION)
+    expect(await statusLine($, w)).toContain('\x1b[38;5;208m█████░░░░░ 55%\x1b[0m')
+    await slash($, 'threshold 80')
+    expect(await statusLine($, w)).toContain('\x1b[33m█████░░░░░ 55%\x1b[0m')
   })
 
   test('a handoff under way shows wrapping up', async ($, on) => {
@@ -776,7 +797,7 @@ describe('register, status mark', () => {
   test('no status output: the mark alone', async ($, on) => {
     const w = world(on, 10)
     await $.session.start(SESSION)
-    expect(await statusLine($, w, { text: null })).toBe('\x1b[2m⇄ handoff\x1b[0m')
+    expect(await statusLine($, w, { text: null })).toBe('\x1b[32m█░░░░░░░░░ 10%\x1b[0m │ \x1b[2m⇄ handoff\x1b[0m')
   })
 
   test('no row to spare: the line is left as the command printed it', async ($, on) => {
@@ -791,7 +812,7 @@ describe('register, status mark', () => {
     expect(w.statusText).toBe('A │ B')
     await $.session.start(SESSION)
     await ui.find({ type: 'Text' })
-    expect(w.statusText).toBe('A │ B │ \x1b[2m⇄ handoff\x1b[0m')
+    expect(w.statusText).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m │ \x1b[2m⇄ handoff\x1b[0m')
     await ui.unmount()
   })
 

@@ -34,10 +34,11 @@ claude plugin install auto-handoff@auto-handoff
 Or inside Claude Code: `/plugin marketplace add hrvojekindl/auto-handoff`,
 then `/plugin install auto-handoff@auto-handoff`.
 
-New sessions load it, and your status line ends with a dim `⇄ handoff` while
-it is on. Type `/handoff` to see where it stands.
+New sessions load it, and your status line ends with the context fill and a
+dim `⇄ handoff` while it is on. Type `/handoff` to see where it stands.
 
-There is nothing to configure: it runs on its defaults (on, threshold 70%).
+There is nothing to configure: it runs on its defaults (on, threshold 70%,
+fill bar shown).
 If the install says its options are not yet set, that only means you haven't
 changed them; see [Settings](#settings) to do so.
 
@@ -103,7 +104,15 @@ always do.
 
 ### The status mark
 
-Your status line ends with a mark that shows what the plugin is doing:
+Your status line ends with the context fill and a mark that shows what the
+plugin is doing, for example `█████░░░░░ 52% │ ⇄ handoff`.
+
+The fill bar has ten segments, one per ten points, and the percentage. It is
+green, then yellow from 50%, orange from 10 points short of the threshold, and
+red from the threshold on. It shows once the session's first response has
+measured the fill, and is redrawn after each tool call and turn. If your own
+status line already shows the fill, turn the plugin's off with the `fillBar`
+setting.
 
 | Mark | Meaning |
 | --- | --- |
@@ -111,9 +120,9 @@ Your status line ends with a mark that shows what the plugin is doing:
 | `⇄ wrapping up`, `⇄ clearing` (yellow) | a handoff is under way |
 | `⇄ handoff off` (red) | stood down for this session; compaction takes over |
 
-No mark means the plugin isn't loaded or is turned off (in your settings, or
-with `/handoff off`). In a window too narrow for it, the mark moves to a row of
-its own.
+No mark (and no fill bar) means the plugin isn't loaded or is turned off (in
+your settings, or with `/handoff off`). In a window too narrow for it, the mark
+moves to a row of its own.
 
 ## Settings
 
@@ -121,12 +130,14 @@ Set them in `/config`, with `/plugin configure auto-handoff@auto-handoff`, or
 in `settings.json`:
 
 ```json
-{ "pluginConfigs": { "auto-handoff@auto-handoff": { "options": { "enabled": true, "threshold": "70" } } } }
+{ "pluginConfigs": { "auto-handoff@auto-handoff": { "options": { "enabled": true, "threshold": "70", "fillBar": true } } } }
 ```
 
 - `enabled`: `false` turns the plugin off, leaving plain auto-compaction.
   `/handoff on` still turns it on for one session.
 - `threshold`: percent of the context window, 10 to 94.
+- `fillBar`: `false` leaves the fill bar out of the status line; the `⇄` mark
+  stays.
 
 (Run from source with `--plugin-dir`, the key is `auto-handoff`.) These
 settings apply to every new session. To change them only for the session you
@@ -200,7 +211,7 @@ type-checks the hooks and tests.
 | `hooks/texts.ts` | What Claude is told: the wrap-up, reminder, resume and compaction instructions. |
 | `hooks/clear.ts`, `hooks/pending.ts` | The clear, and the resume it owes, kept across a plugin reload. |
 | `hooks/reply.ts` | The last reply shown at the top of the fresh session. |
-| `hooks/status.ts` | The status line mark. |
+| `hooks/status.ts` | The status line mark and fill bar. |
 | `hooks/selfupdate.ts` | Reloads a running session when the plugin's files change. |
 | `types/index.d.ts` | The state the plugin keeps and the row it draws, for the engine's types. |
 

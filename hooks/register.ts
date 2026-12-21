@@ -7,7 +7,7 @@ import { compactVerdict, initial, isHeard, isUnderWay, step } from './machine'
 import { claimPending, dropPending, hasPending } from './pending'
 import { REPLY_HEADER, REPLY_ROWS, replyOf, replyRowTextOf, replyTextOf } from './reply'
 import { CHECK_MS, fingerprintOf, look } from './selfupdate'
-import { markOf, withMark } from './status'
+import { barOf, markOf, SEPARATOR, withMark } from './status'
 import type { Watch } from './selfupdate'
 import type { Action, Input, Phase, State } from './machine'
 import { COMPACT_INSTRUCTIONS, continueText, handoffPathOf, notice, reminderText, resumeText, wrapUpText } from './texts'
@@ -32,8 +32,8 @@ type Ctx = {
   state: State
   isActive: boolean
   isBusy: boolean
-  /** The person's settings (`enabled`, `threshold`), as the plugin was loaded with them. */
-  settings: { isOff: boolean; threshold: number }
+  /** The person's settings (`enabled`, `threshold`, `fillBar`), as the plugin was loaded with them. */
+  settings: { isOff: boolean; threshold: number; hasFillBar: boolean }
   /**
    * What `/handoff` set for this session, over the settings. Kept here, which
    * outlasts a `/clear`; in `$.state`, which outlasts a reload; and in the
@@ -405,6 +405,17 @@ async function standingOf($: EngineInterface, ctx: Ctx): Promise<Standing> {
   }
 }
 
+/** The fill bar for the status line; none before the session's first response, which measures it. */
+async function fillBarOf($: EngineInterface, ctx: Ctx): Promise<string | undefined> {
+  try {
+    if ((await $.session.usage()).context.tokens === undefined) return undefined
+    return barOf(await percentOf($, ctx), thresholdNow(ctx))
+  } catch (err) {
+    debug($, err)
+    return undefined
+  }
+}
+
 /** Carries out `/handoff <args>` (command.ts); the answer. */
 async function answerTo($: EngineInterface, ctx: Ctx, order: Order): Promise<string> {
   switch (order.kind) {
@@ -476,7 +487,7 @@ export function register(on: On, options: PluginOptions): void {
     state: initial(),
     isActive: false,
     isBusy: false,
-    settings: { isOff: options.enabled === false, threshold: thresholdOf(options.threshold) },
+    settings: { isOff: options.enabled === false, threshold: thresholdOf(options.threshold), hasFillBar: options.fillBar !== false },
     overrides: {},
   }
 
@@ -505,14 +516,17 @@ export function register(on: On, options: PluginOptions): void {
     return next(e)
   })
 
-  // The mark at the end of the status line. Reading the saved progress
-  // subscribes the line, so each save (every step of the machine) redraws it.
-  // Off for the session, no mark, unless a handoff is under way.
+  // The mark at the end of the status line: the fill bar, then the phase.
+  // Reading the saved progress subscribes the line, so each save (every step
+  // of the machine, after each tool call and turn end) redraws it with the
+  // fill as it stands. Off for the session, no mark, unless a handoff is under way.
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     if (!ctx.isActive) return next(e)
     const phase = await phaseOf($)
     if (isOffNow(ctx) && !(phase !== undefined && isUnderWay(phase as Phase))) return next(e)
-    const text = withMark(e.props.text, markOf(phase), e.props)
+    const bar = ctx.settings.hasFillBar ? await fillBarOf($, ctx) : undefined
+    const mark = bar === undefined ? markOf(phase) : `${bar}${SEPARATOR}${markOf(phase)}`
+    const text = withMark(e.props.text, mark, e.props)
     return text === undefined ? next(e) : next({ ...e, props: { ...e.props, text } })
   })
 

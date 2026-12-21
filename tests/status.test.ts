@@ -1,6 +1,6 @@
 import { describe, expect, test, tier } from 'claude-code/testing'
 
-import { markOf, withMark } from '../hooks/status'
+import { barOf, markOf, withMark } from '../hooks/status'
 
 tier('user')
 
@@ -10,6 +10,38 @@ const RED = (s: string) => `\x1b[31m${s}\x1b[0m`
 
 /** A wide window with rows to spare. */
 const ROOM = { columns: 200, maxRows: 5 }
+
+const GREEN = (s: string) => `\x1b[32m${s}\x1b[0m`
+const AMBER = (s: string) => `\x1b[33m${s}\x1b[0m`
+const ORANGE = (s: string) => `\x1b[38;5;208m${s}\x1b[0m`
+
+describe('fill bar', () => {
+  test('ten segments, one per ten points, and the percentage', () => {
+    expect(barOf(0, 70)).toBe(GREEN('░░░░░░░░░░ 0%'))
+    expect(barOf(10, 70)).toBe(GREEN('█░░░░░░░░░ 10%'))
+    expect(barOf(49, 70)).toBe(GREEN('████░░░░░░ 49%'))
+  })
+
+  test('coloured by how near the threshold it is: yellow from 50, orange 10 points short, red at it', () => {
+    expect(barOf(50, 70)).toBe(AMBER('█████░░░░░ 50%'))
+    expect(barOf(59, 70)).toBe(AMBER('█████░░░░░ 59%'))
+    expect(barOf(60, 70)).toBe(ORANGE('██████░░░░ 60%'))
+    expect(barOf(69, 70)).toBe(ORANGE('██████░░░░ 69%'))
+    expect(barOf(70, 70)).toBe(RED('███████░░░ 70%'))
+    expect(barOf(100, 70)).toBe(RED('██████████ 100%'))
+  })
+
+  test('a low threshold goes orange and red early, skipping yellow', () => {
+    expect(barOf(29, 40)).toBe(GREEN('██░░░░░░░░ 29%'))
+    expect(barOf(30, 40)).toBe(ORANGE('███░░░░░░░ 30%'))
+    expect(barOf(45, 40)).toBe(RED('████░░░░░░ 45%'))
+  })
+
+  test('out of range is drawn at the nearest end', () => {
+    expect(barOf(-3, 70)).toBe(GREEN('░░░░░░░░░░ 0%'))
+    expect(barOf(130, 70)).toBe(RED('██████████ 100%'))
+  })
+})
 
 describe('status mark', () => {
   test('watching phases show the dim mark', () => {
