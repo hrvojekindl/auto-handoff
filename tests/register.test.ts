@@ -389,6 +389,40 @@ describe('register', () => {
     expect(told).toBeUndefined()
   })
 
+  test('the reminder waits while the session is busy, then is sent', async ($, on) => {
+    const w = world(on, 71)
+    on('session.state', (_$, e) => ({ status: e.status }))
+    await $.session.start(SESSION)
+    await $.tool.call({ tool: 'Bash', command: 'make' })
+    await w.clock.settle()
+    await $.session.state({ status: 'busy' } as never)
+    await $.turn.complete(TURN_END)
+    await w.clock.advance(10_000)
+    expect(w.submitted).toEqual([])
+    await $.session.state({ status: 'idle' } as never)
+    await w.clock.advance(5_000)
+    expect(w.submitted).toHaveLength(1)
+    expect(w.submitted[0]?.text).toContain('was not written')
+  })
+
+  test('a reminder still waiting when another turn writes the handoff is never sent; the clear goes ahead', async ($, on) => {
+    const w = world(on, 71)
+    on('session.state', (_$, e) => ({ status: e.status }))
+    await $.session.start(SESSION)
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    await w.clock.settle()
+    // A background task's turn takes the session as the wrap-up turn ends, and writes the handoff.
+    await $.session.state({ status: 'busy' } as never)
+    await $.turn.complete(TURN_END)
+    await w.clock.advance(5_000)
+    w.files.set(pathIn(ran.context)!, { data: '# handoff', mtimeMs: Number.MAX_SAFE_INTEGER })
+    await $.turn.complete({ ...TURN_END, turnId: 't2' })
+    await $.session.state({ status: 'idle' } as never)
+    await w.clock.advance(5_000)
+    expect(w.submitted.some(s => s.text.includes('was not written'))).toBe(false)
+    expect(w.clears).toBe(1)
+  })
+
   test('no handoff after the reminder: stands down and tells Claude to carry on', async ($, on) => {
     const w = world(on, 71)
     await $.session.start(SESSION)

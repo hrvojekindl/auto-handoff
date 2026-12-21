@@ -16,6 +16,8 @@ const DEFAULT_THRESHOLD = 70
 /** How often, and how many times, a resume waits for the clear's new session id. */
 const CLAIM_RETRY_MS = 1_000
 const CLAIM_ATTEMPTS = 10
+/** How often a reminder looks again for an idle session. */
+const REMIND_RETRY_MS = 1_000
 
 /** How long a read of the compaction window is reused. */
 const WINDOW_TTL_MS = 60_000
@@ -109,6 +111,24 @@ function submitLater($: EngineInterface, text: string): void {
 }
 
 /**
+ * Submits the reminder once the session is idle, and only while the handoff
+ * still waits on it. Submitted while another turn runs (a background task's),
+ * it would be queued behind it; should that turn write the handoff, the
+ * reminder would then ask Claude, after the fact, for a handoff already there.
+ */
+function remindWhenIdle($: EngineInterface, ctx: Ctx, text: string): void {
+  const attempt = (): void => {
+    if (ctx.state.phase !== 'reminded') return
+    if (ctx.isBusy) {
+      $.clock.after(REMIND_RETRY_MS, attempt)
+      return
+    }
+    void $.prompt.submit({ text }).catch(err => debug($, err))
+  }
+  $.clock.after(0, attempt)
+}
+
+/**
  * Keeps the state where a reloaded copy of the plugin finds it: `$.state`
  * lasts through a hot reload (not through `/clear`, which starts it empty, so
  * the overrides are written again at each save).
@@ -188,7 +208,7 @@ async function perform($: EngineInterface, ctx: Ctx, action: Action): Promise<st
 
     case 'remind': {
       if (ctx.state.handoffPath === undefined) return
-      submitLater($, reminderText(ctx.state.handoffPath))
+      remindWhenIdle($, ctx, reminderText(ctx.state.handoffPath))
       return
     }
 
