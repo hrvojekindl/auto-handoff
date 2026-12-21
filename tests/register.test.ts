@@ -1056,6 +1056,40 @@ describe('register, status mark', () => {
     await ui.unmount()
   })
 
+  test('a reloaded copy turned off with /handoff off redraws the line as off once that is restored', async ($, on) => {
+    const w = world(on, 10)
+    w.kept.set('overrides', { isOff: true })
+    const ui = await $.ui.mount({ plugin: 'auto-handoff', surface: 'terminal', component: 'StatusLine', props: LINE })
+    await $.session.start(SESSION)
+    await w.clock.settle()
+    await ui.find({ type: 'Text' })
+    expect(w.statusText).toBe('A │ B │ \x1b[2m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ off\x1b[0m')
+    await ui.unmount()
+  })
+
+  test('a reloaded copy turned on with /handoff on redraws the line in colour once that is restored', { options: { enabled: false } }, async ($, on) => {
+    const w = world(on, 10)
+    w.kept.set('overrides', { isOff: false })
+    const ui = await $.ui.mount({ plugin: 'auto-handoff', surface: 'terminal', component: 'StatusLine', props: LINE })
+    await $.session.start(SESSION)
+    await w.clock.settle()
+    await ui.find({ type: 'Text' })
+    expect(w.statusText).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ handoff\x1b[0m')
+    await ui.unmount()
+  })
+
+  test('a copy loaded after the clear redraws the line with the choices the handoff carried', async ($, on) => {
+    const record = { path: '/work/.claude/handoffs/2026-12-10-091409.md', root: '/work', fromSession: 's1', at: 0, overrides: { isOff: true } }
+    const w = world(on, 5, { 'pending-resume:s1': record })
+    w.sessionId = 's2'
+    const ui = await $.ui.mount({ plugin: 'auto-handoff', surface: 'terminal', component: 'StatusLine', props: LINE })
+    await $.session.start(SESSION)
+    await w.clock.advance(1_000)
+    await ui.find({ type: 'Text' })
+    expect(w.statusText).toBe('A │ B │ \x1b[2m░░░░░░░░░░ 5%\x1b[0m \x1b[2m⇄ off\x1b[0m')
+    await ui.unmount()
+  })
+
   test('a headless run leaves the status line alone', async ($, on) => {
     const w = world(on, 10)
     await $.session.start({ surface: null, isInteractive: false, cwd: '/work' })

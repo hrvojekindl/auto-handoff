@@ -377,6 +377,8 @@ async function resumeAfterLoad($: EngineInterface, ctx: Ctx): Promise<void> {
   const restored = await restore($)
   if (restored !== undefined) ctx.state = restored
   ctx.overrides = (await restoreOverrides($)) ?? ctx.overrides
+  // The status line was drawn at the start, before these were known.
+  $.ui.invalidate('ui.render')
   if (ctx.state.phase === 'clearing') return clearAndResume($, ctx)
   await resumeIfClaimed($, ctx, await $.session.root(), undefined, 0)
 }
