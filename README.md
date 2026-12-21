@@ -115,7 +115,7 @@ the main session is watched: subagents compact as they always do.
 ### The status mark
 
 Your status line ends with the context fill and a mark that shows what the
-plugin is doing, for example `█████░░░░░ 52% │ ⇄ handoff`.
+plugin is doing, for example `█████░░░░░ 52% ⇄ handoff`.
 
 The fill bar has ten segments, one per ten points, and the percentage. It is
 green, then yellow from 50%, orange from 10 points short of the threshold, and

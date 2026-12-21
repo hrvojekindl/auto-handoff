@@ -11,8 +11,8 @@ const ORANGE = '\x1b[38;5;208m'
 const RED = '\x1b[31m'
 const RESET = '\x1b[0m'
 
-/** Between the line and the mark, and between the mark's parts: a bar, as status lines commonly separate theirs. */
-export const SEPARATOR = ' │ '
+/** Between the line and the mark: a bar, as status lines commonly separate theirs. The mark's own parts, all the plugin's, are joined by a space. */
+const SEPARATOR = ' │ '
 
 /** The fill bar's segments: one per ten points. */
 const SEGMENTS = 10

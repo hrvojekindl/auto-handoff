@@ -7,7 +7,7 @@ import { compactVerdict, initial, isHeard, isUnderWay, step } from './machine'
 import { claimPending, dropPending, hasPending } from './pending'
 import { REPLY_HEADER, REPLY_ROWS, replyOf, replyRowTextOf, replyTextOf } from './reply'
 import { CHECK_MS, fingerprintOf, look } from './selfupdate'
-import { barOf, markOf, SEPARATOR, withMark } from './status'
+import { barOf, markOf, withMark } from './status'
 import type { Watch } from './selfupdate'
 import type { Action, Input, Phase, State } from './machine'
 import { COMPACT_INSTRUCTIONS, clearingText, continueText, handoffPathOf, notice, reminderText, resumeText, wrapUpText } from './texts'
@@ -569,7 +569,7 @@ export function register(on: On, options: PluginOptions): void {
     const phase = await phaseOf($)
     if (isOffNow(ctx) && !(phase !== undefined && isUnderWay(phase as Phase))) return next(e)
     const bar = ctx.settings.hasFillBar ? await fillBarOf($, ctx) : undefined
-    const mark = bar === undefined ? markOf(phase) : `${bar}${SEPARATOR}${markOf(phase)}`
+    const mark = bar === undefined ? markOf(phase) : `${bar} ${markOf(phase)}`
     const text = withMark(e.props.text, mark, e.props)
     return text === undefined ? next(e) : next({ ...e, props: { ...e.props, text } })
   })

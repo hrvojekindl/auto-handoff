@@ -903,7 +903,7 @@ describe('register, status mark', () => {
   test('a watching session ends the status line with the fill bar and the mark', async ($, on) => {
     const w = world(on, 10)
     await $.session.start(SESSION)
-    expect(await statusLine($, w)).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m │ \x1b[2m⇄ handoff\x1b[0m')
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ handoff\x1b[0m')
   })
 
   test('fillBar: false leaves the bar out', { options: { fillBar: false } }, async ($, on) => {
@@ -944,7 +944,7 @@ describe('register, status mark', () => {
   test('no status output: the mark alone', async ($, on) => {
     const w = world(on, 10)
     await $.session.start(SESSION)
-    expect(await statusLine($, w, { text: null })).toBe('\x1b[32m█░░░░░░░░░ 10%\x1b[0m │ \x1b[2m⇄ handoff\x1b[0m')
+    expect(await statusLine($, w, { text: null })).toBe('\x1b[32m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ handoff\x1b[0m')
   })
 
   test('no row to spare: the line is left as the command printed it', async ($, on) => {
@@ -959,7 +959,7 @@ describe('register, status mark', () => {
     expect(w.statusText).toBe('A │ B')
     await $.session.start(SESSION)
     await ui.find({ type: 'Text' })
-    expect(w.statusText).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m │ \x1b[2m⇄ handoff\x1b[0m')
+    expect(w.statusText).toBe('A │ B │ \x1b[32m█░░░░░░░░░ 10%\x1b[0m \x1b[2m⇄ handoff\x1b[0m')
     await ui.unmount()
   })
 
