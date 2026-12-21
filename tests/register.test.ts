@@ -32,8 +32,12 @@ type World = {
   /** The plugin's saved progress, as `$.state` keeps it across a reload. */
   progress?: unknown
   failIds?: boolean
-  /** The plugin's own files, by folder, as `$.fs.list` gives them. */
-  sources: Map<string, { name: string; kind: 'file'; size: number; mtimeMs: number; isLink: boolean }[]>
+  /** The plugin's own files, and the handoffs folder, by folder, as `$.fs.list` gives them. */
+  sources: Map<string, { name: string; kind: 'file' | 'dir' | 'other'; size: number; mtimeMs: number; isLink: boolean }[]>
+  /** The paths the plugin removed. */
+  removed: string[]
+  /** Removals fail. */
+  refuseRemove?: boolean
   reloads: number
   /** The status line text the engine was last handed to draw. */
   statusText?: string | null
@@ -59,7 +63,7 @@ type World = {
  * Answers the engine beneath the plugin from memory. `stored` seeds the
  * plugin's store; `false` leaves the store to the test (seenStore).
  */
-function world(on: On, percent = 10, stored: Record<string, unknown> | false = {}): World {
+function world(on: On, percent = 10, stored: Record<string, unknown> | false = {}, now = 0): World {
   if (stored !== false) mock.store(on, stored)
   const w: World = {
     percent,
@@ -75,10 +79,11 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
       ['.claude-plugin', [source('plugin.json')]],
     ]),
     reloads: 0,
+    removed: [],
     root: '/work',
     breakdowns: 0,
     modelWindow: 1_000_000,
-    clock: mock.clock(on),
+    clock: mock.clock(on, { now }),
     rows: [],
     appended: [],
     kept: new Map(),
@@ -161,6 +166,12 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
     const path = (e as { path?: string }).path ?? ''
     const dir = [...w.sources.keys()].find(d => path.endsWith(`/${d}`))
     return { value: (dir === undefined ? undefined : w.sources.get(dir)) ?? [] }
+  })
+  on('fs.remove', (_$, e) => {
+    const { path } = e as { path: string }
+    if (w.refuseRemove) throw new Error('EPERM')
+    w.removed.push(path)
+    return { value: undefined }
   })
   on('command.run', { command: 'reload-plugins' }, () => {
     w.reloads += 1
@@ -526,6 +537,58 @@ async function handedOff($: Engine, w: World) {
   await $.turn.complete(TURN_END)
   return path
 }
+
+describe('register, old handoffs', () => {
+  const DAY = 86_400_000
+  const NOW = Date.UTC(2026, 11, 21, 12)
+  const entry = (name: string, days: number, kind: 'file' | 'dir' | 'other' = 'file', isLink = false) => ({
+    name,
+    kind,
+    size: 10,
+    mtimeMs: NOW - days * DAY,
+    isLink,
+  })
+
+  test('a wrap-up removes its own handoff files over 30 days old, and keeps newer ones and other names', async ($, on) => {
+    const w = world(on, 71, {}, NOW)
+    w.sources.set('handoffs', [
+      entry('2026-11-01-101010.md', 50),
+      entry('2026-11-21-120000.md', 30.5),
+      entry('2026-12-01-101010.md', 20),
+      entry('2026-11-02-090000-ledger.md', 49),
+      entry('notes.md', 60),
+      entry('.gitignore', 60),
+    ])
+    await $.session.start(SESSION)
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    await w.clock.settle()
+    expect(pathIn(ran.context)).toBeDefined()
+    expect(w.removed.sort()).toEqual([`${DIR}/2026-11-01-101010.md`, `${DIR}/2026-11-21-120000.md`])
+  })
+
+  test('a link or a folder with a handoff name is left alone', async ($, on) => {
+    const w = world(on, 71, {}, NOW)
+    w.sources.set('handoffs', [entry('2026-10-01-101010.md', 80, 'other', true), entry('2026-10-02-101010.md', 80, 'dir')])
+    await $.session.start(SESSION)
+    await $.tool.call({ tool: 'Bash', command: 'make' })
+    await w.clock.settle()
+    expect(w.removed).toEqual([])
+  })
+
+  test('a removal that fails does not stop the wrap-up', async ($, on) => {
+    const w = world(on, 71, {}, NOW)
+    w.refuseRemove = true
+    w.sources.set('handoffs', [entry('2026-10-01-101010.md', 80)])
+    await $.session.start(SESSION)
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    await w.clock.settle()
+    const path = pathIn(ran.context)!
+    w.files.set(path, { data: '# handoff', mtimeMs: Number.MAX_SAFE_INTEGER })
+    await $.turn.complete(TURN_END)
+    await w.clock.advance(5_000)
+    expect(w.clears).toBe(1)
+  })
+})
 
 describe('register, measuring', () => {
   test('the compaction window is read once, not on every tool call', async ($, on) => {

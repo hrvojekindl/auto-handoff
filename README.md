@@ -84,6 +84,10 @@ sections:
 The handoffs folder gets its own `.gitignore` (`*`), so handoffs are never
 committed and your `.gitignore` is untouched.
 
+Handoff files are kept for 30 days: each wrap-up removes the plugin's own
+handoff files older than that from the folder. Only files named as above are
+removed; anything else you keep there is left alone.
+
 ### When it does not hand off
 
 - **You step in.** If you interrupt the wrap-up, or send a message while a

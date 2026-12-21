@@ -19,6 +19,11 @@ const CLAIM_ATTEMPTS = 10
 /** How often a reminder looks again for an idle session. */
 const REMIND_RETRY_MS = 1_000
 
+/** How long a handoff file is kept: one older is removed at the next wrap-up. */
+const KEEP_MS = 30 * 86_400_000
+/** The names the plugin gives handoff files (texts.ts handoffPathOf); only these are ever removed. */
+const HANDOFF_NAME = /^\d{4}-\d{2}-\d{2}-\d{6}\.md$/
+
 /** How long a read of the compaction window is reused. */
 const WINDOW_TTL_MS = 60_000
 
@@ -198,6 +203,9 @@ async function perform($: EngineInterface, ctx: Ctx, action: Action): Promise<st
       ctx.state = { ...ctx.state, handoffPath: path, requestedAt: now, reply: await replyNow($) }
       const ignore = path.replace(/[^/]+$/, '.gitignore')
       if (!(await $.fs.exists(ignore))) await $.fs.write(ignore, '*\n')
+      $.clock.after(0, () => {
+        void pruneHandoffs($, path.replace(/\/[^/]+$/, ''), now)
+      })
       const text = wrapUpText({ path, percent: action.percent, reason: action.reason })
       // A tool.call hook may not submit a prompt (it would wait on its own
       // turn): mid-turn, the text rides on the tool result as context.
@@ -222,6 +230,22 @@ async function perform($: EngineInterface, ctx: Ctx, action: Action): Promise<st
         void clearAndResume($, ctx)
       })
       return
+  }
+}
+
+/**
+ * Removes the plugin's own handoff files (named as handoffPathOf names them)
+ * over KEEP_MS old from the handoffs folder. A file of any other name, a link
+ * and a folder are left alone; a removal that fails is skipped.
+ */
+async function pruneHandoffs($: EngineInterface, dir: string, now: number): Promise<void> {
+  try {
+    for (const entry of await $.fs.list(dir)) {
+      if (entry.kind !== 'file' || entry.isLink || !HANDOFF_NAME.test(entry.name) || now - entry.mtimeMs <= KEEP_MS) continue
+      await $.fs.remove(`${dir}/${entry.name}`).catch(err => debug($, err))
+    }
+  } catch (err) {
+    debug($, err)
   }
 }
 
