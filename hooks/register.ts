@@ -10,7 +10,7 @@ import { CHECK_MS, fingerprintOf, look } from './selfupdate'
 import { barOf, markOf, SEPARATOR, withMark } from './status'
 import type { Watch } from './selfupdate'
 import type { Action, Input, Phase, State } from './machine'
-import { COMPACT_INSTRUCTIONS, continueText, handoffPathOf, notice, reminderText, resumeText, wrapUpText } from './texts'
+import { COMPACT_INSTRUCTIONS, clearingText, continueText, handoffPathOf, notice, reminderText, resumeText, wrapUpText } from './texts'
 
 const DEFAULT_THRESHOLD = 70
 /** How often, and how many times, a resume waits for the clear's new session id. */
@@ -530,9 +530,18 @@ export function register(on: On, options: PluginOptions): void {
     return text === undefined ? next(e) : next({ ...e, props: { ...e.props, text } })
   })
 
+  // The person's message calls a handoff under way off. Any other prompt once
+  // the handoff is written (a background task's notification, say) gets its
+  // turn, and the clear follows it: Claude is told so beside the prompt.
   on('prompt.submit', async ($, e, next) => {
-    if (ctx.isActive && isPersons(e)) await watch($, ctx, async () => ({ kind: 'personPrompt' }))
-    return next(e)
+    if (!ctx.isActive) return next(e)
+    if (isPersons(e)) {
+      await watch($, ctx, async () => ({ kind: 'personPrompt' }))
+      return next(e)
+    }
+    const path = ctx.state.handoffPath
+    if (ctx.state.phase !== 'clearing' || path === undefined || e.command !== undefined) return next(e)
+    return next({ ...e, context: [...(e.context ?? []), clearingText(path)] })
   })
 
   // The person's message as the transcript keeps it: the last reply starts after it.

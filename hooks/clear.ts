@@ -11,7 +11,7 @@ export const GIVE_UP_MS = 60_000
 type ClearArgs = {
   /** True while the session is busy (a turn or a background agent runs). */
   isBusy: () => boolean
-  /** True once the clear should no longer happen (a new turn started). */
+  /** True once the clear should no longer happen (the person wrote, say). */
   isCancelled: () => boolean
   log: (text: string) => void
   /** The resume this clear owes, stashed just before each attempt to run it. */

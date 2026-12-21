@@ -140,9 +140,12 @@ describe('machine', () => {
     expect([...a.actions, ...b.actions]).toEqual([])
   })
 
-  test('clearing: a new main-loop turn (e.g. a queued message) cancels the clear and pauses', () => {
-    const r = step(at('clearing'), { kind: 'turnStart' }, THR)
-    expect(r.state.phase).toBe('paused')
+  // The person's own messages come as personPrompt; a turn that starts by
+  // itself is a background task's, a loop's or another session's.
+  test("clearing: a turn that is not the person's (a background task's) keeps the clear, with a notice", () => {
+    const state: State = { phase: 'clearing', handoffPath: '/h.md', requestedAt: 1, reply: 'Done.' }
+    const r = step(state, { kind: 'turnStart' }, THR)
+    expect(r.state).toEqual(state)
     expect(kinds(r.actions)).toEqual(['notice'])
   })
 

@@ -111,9 +111,11 @@ export function step(state: State, input: Input, threshold: number): Outcome {
       if (!UNDER_WAY.includes(state.phase)) return stay
       return to('paused', notice('a message arrived during the handoff; handing off again once a turn ends above the threshold'))
 
+    // Not the person's (theirs come as personPrompt): a background task's
+    // notification, say. Its turn runs, and the clear waits for it to end.
     case 'turnStart':
       if (state.phase !== 'clearing') return stay
-      return to('paused', notice('a new turn started before the session was cleared; will hand off again when a turn ends above the threshold'))
+      return { state, actions: [notice('a turn started before the clear (a background task, say); clearing once it ends')] }
 
     case 'cleared':
       if (state.phase !== 'clearing') return stay

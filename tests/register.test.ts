@@ -10,6 +10,12 @@ const SESSION = { surface: 'terminal', isInteractive: true, cwd: '/work' } as co
 const DIR = '/work/.claude/handoffs'
 const SUMMARY = [{ role: 'user', text: 'summary', toolUses: [] }] as never
 const TURN_END = { answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
+/** A background task's notification, as the engine submits it once the session is idle. */
+const NOTIFICATION = { text: '<task-notification>build finished</task-notification>', origin: { kind: 'task-notification' }, wait: false } as never as {
+  text: string
+  origin: { kind: 'task-notification' }
+  wait: false
+}
 
 type World = {
   percent: number
@@ -527,15 +533,45 @@ describe('register, clearing', () => {
     expect(w.submitted.some(s => s.text.includes('fresh session continuing'))).toBe(false)
   })
 
-  test('a turn starting before the clear (a queued message) cancels it', async ($, on) => {
+  test("a background task's turn before the clear holds it until the turn ends, and Claude is told", async ($, on) => {
     const w = world(on, 71)
     on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+    on('session.state', (_$, e) => ({ status: e.status }))
     await $.session.start(SESSION)
-    await handedOff($, w)
-    await $.turn.start({ text: 'queued message', turnId: 't2' })
+    const path = await handedOff($, w)
+    await $.session.state({ status: 'busy' } as never)
+    const entered = await $.prompt.submit(NOTIFICATION)
+    await $.turn.start({ text: NOTIFICATION.text, turnId: 't2' })
     await w.clock.advance(5_000)
     expect(w.clears).toBe(0)
-    expect(w.logs.some(l => l.includes('a new turn started before the session was cleared'))).toBe(true)
+    expect(entered.context?.join('\n')).toContain(path)
+    expect(entered.context?.join('\n')).toContain('cleared')
+    await $.turn.complete({ ...TURN_END, turnId: 't2' })
+    await $.session.state({ status: 'idle' } as never)
+    await w.clock.advance(5_000)
+    expect(w.clears).toBe(1)
+    expect(w.submitted.filter(x => x.text.includes(path) && x.text.includes('fresh session continuing'))).toHaveLength(1)
+  })
+
+  test('a message from the person before the clear still calls it off', async ($, on) => {
+    const w = world(on, 71)
+    on('session.state', (_$, e) => ({ status: e.status }))
+    await $.session.start(SESSION)
+    await handedOff($, w)
+    await $.session.state({ status: 'busy' } as never)
+    await $.prompt.submit({ text: 'wait, one more thing', origin: { kind: 'composer' }, wait: false } as never)
+    await $.session.state({ status: 'idle' } as never)
+    await w.clock.advance(5_000)
+    expect(w.clears).toBe(0)
+    expect(w.logs.some(l => l.includes('a message arrived during the handoff'))).toBe(true)
+  })
+
+  test("a background task's prompt with no clear pending is passed on as it is", async ($, on) => {
+    const w = world(on, 50)
+    await $.session.start(SESSION)
+    const entered = await $.prompt.submit(NOTIFICATION)
+    await w.clock.settle()
+    expect(entered.context).toBeUndefined()
   })
 
   test('a refused clear tells Claude to carry on in this session', async ($, on) => {

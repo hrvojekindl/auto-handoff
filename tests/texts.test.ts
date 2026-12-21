@@ -3,6 +3,7 @@ import { describe, expect, test, tier } from 'claude-code/testing'
 import {
   COMPACT_INSTRUCTIONS,
   SECTIONS,
+  clearingText,
   handoffPathOf,
   notice,
   reminderText,
@@ -62,6 +63,14 @@ describe('texts', () => {
 
   test('reminderText names the path', () => {
     expect(reminderText(PATH)).toContain(PATH)
+  })
+
+  test('clearingText names the path, says the clear follows this turn, and asks for nothing new', () => {
+    const text = clearingText(PATH)
+    expect(text).toContain(PATH)
+    expect(text).toContain('cleared')
+    expect(text).toContain('Start no new work')
+    expect(text).toContain('end your turn')
   })
 
   test('resumeText names the path and says how to continue', () => {

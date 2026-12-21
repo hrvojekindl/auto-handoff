@@ -90,6 +90,9 @@ committed and your `.gitignore` is untouched.
   handoff is under way (typed, queued, or through Remote Control), nothing is
   cleared. Your message is answered in the session that has the context, and
   the plugin hands off again when a later turn ends above the threshold.
+  A background task that reports in once the handoff is written doesn't stop
+  it: Claude gets that turn, told to add anything new to the handoff file and
+  start nothing else, and the session is cleared when the turn ends.
 - **No handoff gets written.** If Claude writes no handoff even after one
   reminder, or `/clear` can't run, the plugin stands down. Claude carries on
   in the same session, and Claude Code compacts as usual when the window fills

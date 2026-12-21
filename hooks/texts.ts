@@ -68,6 +68,17 @@ export function reminderText(path: string): string {
   ].join('\n')
 }
 
+/**
+ * Beside a prompt that is not the person's (a background task's notification,
+ * say) arriving once the handoff is written: its turn runs, then the clear.
+ */
+export function clearingText(path: string): string {
+  return [
+    `[auto-handoff] The handoff is already written to ${path}, and this session is cleared and resumed from it as soon as this turn ends.`,
+    'Start no new work. If this message changes something the handoff says (a result, a finished task, a new problem), update the handoff file to match; then end your turn with one line.',
+  ].join('\n')
+}
+
 export function resumeText(path: string): string {
   return [
     '[auto-handoff] This is a fresh session continuing earlier work after an automatic context handoff.',
