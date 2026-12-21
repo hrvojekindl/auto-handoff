@@ -1,0 +1,35 @@
+{
+  "name": "auto-handoff",
+  "version": "0.1.0",
+  "description": "When the context reaches a threshold, Claude finishes the step it is on and writes a handoff file; the session is then cleared and resumed from the handoff, with no keystrokes.",
+  "author": {
+    "name": "Hrvoje Kindl",
+    "url": "https://github.com/hrvojekindl"
+  },
+  "homepage": "https://github.com/hrvojekindl/auto-handoff",
+  "repository": "https://github.com/hrvojekindl/auto-handoff",
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "handoff",
+    "compaction",
+    "long sessions"
+  ],
+  "userConfig": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Auto-handoff",
+      "description": "Hand off to a fresh session when the context reaches the threshold. Off: Claude Code compacts as usual. /handoff off and /handoff on change it for one session.",
+      "required": false,
+      "default": true
+    },
+    "threshold": {
+      "type": "string",
+      "title": "Auto-handoff threshold (%)",
+      "description": "Context fill, as a percentage of the window (as /context shows it), at which Claude wraps up and hands off. 10 to 94; default 70. /handoff threshold N changes it for one session.",
+      "required": false,
+      "default": "70"
+    }
+  },
+  "types": "./types/index.d.ts"
+}

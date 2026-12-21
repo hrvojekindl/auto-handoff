@@ -1,0 +1,4 @@
+{
+  "description": "Auto-handoff: watches the context fill, asks Claude to wrap up and write a handoff at the threshold, then clears the session and resumes from the handoff",
+  "modules": ["./register.ts"]
+}

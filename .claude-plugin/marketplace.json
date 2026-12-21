@@ -1,0 +1,19 @@
+{
+  "name": "auto-handoff",
+  "description": "Automatic context handoff for Claude Code.",
+  "owner": {
+    "name": "Hrvoje Kindl"
+  },
+  "plugins": [
+    {
+      "name": "auto-handoff",
+      "description": "Hand off to a fresh session at a context threshold: wrap up at a clean cut, write a handoff file, clear, resume.",
+      "author": {
+        "name": "Hrvoje Kindl"
+      },
+      "source": "./",
+      "homepage": "https://github.com/hrvojekindl/auto-handoff",
+      "license": "MIT"
+    }
+  ]
+}
