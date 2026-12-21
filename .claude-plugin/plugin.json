@@ -19,7 +19,7 @@
     "enabled": {
       "type": "boolean",
       "title": "Auto-handoff",
-      "description": "Hand off to a fresh session when the context reaches the threshold. Off: Claude Code compacts as usual. /handoff off and /handoff on change it for one session.",
+      "description": "Hand off to a fresh session when the context reaches the threshold. Off: Claude Code compacts as usual, and the status line keeps the fill and a dim ⇄ off. /handoff off and /handoff on change it for one session.",
       "required": false,
       "default": true
     },
@@ -33,7 +33,7 @@
     "fillBar": {
       "type": "boolean",
       "title": "Auto-handoff fill bar",
-      "description": "Show the context fill as a bar at the end of the status line, before the ⇄ mark: green, yellow from 50%, orange 10 points short of the threshold, red from it.",
+      "description": "Show the context fill as a bar at the end of the status line, before the ⇄ mark: green, yellow from 50%, orange 10 points short of the threshold, red from it; dim while the plugin is off.",
       "required": false,
       "default": true
     }

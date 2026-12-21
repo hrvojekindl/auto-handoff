@@ -145,8 +145,10 @@ in `settings.json`:
 { "pluginConfigs": { "auto-handoff@auto-handoff": { "options": { "enabled": true, "threshold": "70", "fillBar": true } } } }
 ```
 
-- `enabled`: `false` turns the plugin off, leaving plain auto-compaction.
-  `/handoff on` still turns it on for one session.
+- `enabled`: `false` turns the plugin off, leaving plain auto-compaction; the
+  status line keeps the fill and a dim `⇄ off`. `/handoff on` still turns it
+  on for one session. To show nothing at all, disable the plugin instead
+  (`claude plugin disable auto-handoff@auto-handoff`).
 - `threshold`: percent of the context window, 10 to 94.
 - `fillBar`: `false` leaves the fill bar out of the status line; the `⇄` mark
   stays.
