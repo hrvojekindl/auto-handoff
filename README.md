@@ -106,11 +106,12 @@ removed; anything else you keep there is left alone.
   threshold. One that starts above the threshold stands down instead.
 
 While a handoff is under way, the plugin holds auto-compaction off, up to 95%
-of the window. While the plugin is on, it also stops Claude Code from
-computing a compaction summary ahead of time, so a compaction, when one runs,
-is computed then, with instructions that keep what a handoff keeps. (It may
-take a minute where a summary computed ahead would have been instant.) Only
-the main session is watched: subagents compact as they always do.
+of the window. While the plugin is on, and during any handoff, it also stops
+Claude Code from computing a compaction summary ahead of time, so an automatic
+compaction, when one runs, is computed then, with instructions that keep what
+a handoff keeps. (It may take a minute where a summary computed ahead would
+have been instant.) A `/compact` of your own is left as it is. Only the main
+session is watched: subagents compact as they always do.
 
 ### The status mark
 
@@ -216,7 +217,7 @@ type-checks the hooks and tests.
 | `hooks/machine.ts` | The handoff state machine: a state and an input in, the next state and actions out. No engine calls. |
 | `hooks/register.ts` | The wiring: feeds engine events to the machine and carries out its actions. |
 | `hooks/command.ts` | `/handoff`: what it asks for and what it answers. |
-| `hooks/texts.ts` | What Claude is told: the wrap-up, reminder, resume and compaction instructions. |
+| `hooks/texts.ts` | What Claude is told: the wrap-up, the reminder, the note on a turn before the clear, the resume, and the compaction instructions. |
 | `hooks/clear.ts`, `hooks/pending.ts` | The clear, and the resume it owes, kept across a plugin reload. |
 | `hooks/reply.ts` | The last reply shown at the top of the fresh session. |
 | `hooks/status.ts` | The status line mark and fill bar. |
