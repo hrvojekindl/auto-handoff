@@ -36,8 +36,8 @@ type World = {
   sources: Map<string, { name: string; kind: 'file' | 'dir' | 'other'; size: number; mtimeMs: number; isLink: boolean }[]>
   /** The paths the plugin removed. */
   removed: string[]
-  /** Removals fail. */
-  refuseRemove?: boolean
+  /** Removals fail: every one, or only the one at this path. */
+  refuseRemove?: true | string
   reloads: number
   /** The status line text the engine was last handed to draw. */
   statusText?: string | null
@@ -169,7 +169,7 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
   })
   on('fs.remove', (_$, e) => {
     const { path } = e as { path: string }
-    if (w.refuseRemove) throw new Error('EPERM')
+    if (w.refuseRemove === true || w.refuseRemove === path) throw new Error('EPERM')
     w.removed.push(path)
     return { value: undefined }
   })
@@ -587,6 +587,16 @@ describe('register, old handoffs', () => {
     await $.turn.complete(TURN_END)
     await w.clock.advance(5_000)
     expect(w.clears).toBe(1)
+  })
+
+  test('a removal that fails does not stop the others', async ($, on) => {
+    const w = world(on, 71, {}, NOW)
+    w.refuseRemove = `${DIR}/2026-10-01-101010.md`
+    w.sources.set('handoffs', [entry('2026-10-01-101010.md', 80), entry('2026-10-02-101010.md', 79)])
+    await $.session.start(SESSION)
+    await $.tool.call({ tool: 'Bash', command: 'make' })
+    await w.clock.settle()
+    expect(w.removed).toEqual([`${DIR}/2026-10-02-101010.md`])
   })
 })
 
