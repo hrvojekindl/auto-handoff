@@ -174,15 +174,23 @@ export function step(state: State, input: Input, threshold: number): Outcome {
 }
 
 /**
- * What to do with a compaction: hold it off while a handoff is under way
- * (below CEILING), else write its summary as a handoff; one that is not the
- * main loop's own automatic one, or any while the plugin is off for the
- * session and no handoff is under way, passes untouched.
+ * What to do with a compaction of the main loop: refuse a summary computed
+ * ahead of time (`precompute`), so the compaction that comes is computed when
+ * it runs; hold off the automatic one while a handoff is under way (below
+ * CEILING), else write its summary as a handoff. A person's or a plugin's
+ * compaction, a subagent's, and any while the plugin is off for the session
+ * and no handoff is under way pass untouched.
+ *
+ * A precomputed summary has been seen installed during a wrap-up, past the
+ * hold-off (Claude Code 2.1.347 to 2.1.353, Opus), and it is never written as
+ * a handoff, since it was computed before the instructions could reach it.
  */
 export function compactVerdict(phase: Phase, trigger: string, isMain: boolean, percent: number, isOff = false): 'veto' | 'enrich' | 'pass' {
-  if (!isMain || trigger !== 'auto') return 'pass'
+  if (!isMain) return 'pass'
   const isUnder = UNDER_WAY.includes(phase)
   if (isOff && !isUnder) return 'pass'
+  if (trigger === 'precompute') return 'veto'
+  if (trigger !== 'auto') return 'pass'
   if (isUnder && percent < CEILING) return 'veto'
   return 'enrich'
 }

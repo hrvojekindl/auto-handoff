@@ -587,7 +587,7 @@ export function register(on: On, options: PluginOptions): void {
   on('session.compact', async ($, e, next) => {
     if (!ctx.isActive) return next(e)
     const verdict = await verdictOf($, ctx, e.trigger, e.agentId === undefined)
-    if (verdict === 'veto') return { skip: 'auto-handoff in progress' }
+    if (verdict === 'veto') return { skip: e.trigger === 'precompute' ? 'auto-handoff computes no summary ahead of time' : 'auto-handoff in progress' }
     if (verdict === 'enrich') {
       return next({ ...e, instructions: [e.instructions, COMPACT_INSTRUCTIONS].filter(Boolean).join('\n\n') })
     }

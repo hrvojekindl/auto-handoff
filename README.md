@@ -99,8 +99,11 @@ committed and your `.gitignore` is untouched.
   threshold. One that starts above the threshold stands down instead.
 
 While a handoff is under way, the plugin holds auto-compaction off, up to 95%
-of the window. Only the main session is watched: subagents compact as they
-always do.
+of the window. While the plugin is on, it also stops Claude Code from
+computing a compaction summary ahead of time, so a compaction, when one runs,
+is computed then, with instructions that keep what a handoff keeps. (It may
+take a minute where a summary computed ahead would have been instant.) Only
+the main session is watched: subagents compact as they always do.
 
 ### The status mark
 
@@ -151,11 +154,9 @@ auto-compact window, not the model's full window.
 The default, 70%, leaves room for the wrap-up. Finishing a step and writing
 the handoff usually adds 2 to 4 points of fill, and sometimes up to 8.
 Claude Code's own compaction fires at about 92% of that window. The plugin
-holds it off during a wrap-up, but close to that point Claude Code has been
-seen to compact anyway. In
-testing, wrap-ups that started at 90% were compacted before the clear about 4
-times in 10, while those that started below 80% never were. Stay at 80% or
-below.
+holds it off during a wrap-up, but only up to 95%: past that, the session is
+compacted before the clear. A wrap-up that starts at 90% can get there. Stay
+at 80% or below.
 
 ## `/handoff`
 

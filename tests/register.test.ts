@@ -335,6 +335,20 @@ describe('register', () => {
     expect(told).toContain('handoff')
   })
 
+  test('a summary computed ahead of time is refused, so none waits to be installed', async ($, on) => {
+    const w = world(on, 81)
+    let isComputed = false
+    on('session.compact', () => {
+      isComputed = true
+      return { messages: SUMMARY }
+    })
+    await $.session.start(SESSION)
+    const r = await $.session.compact({ trigger: 'precompute', messages: SUMMARY })
+    await w.clock.settle()
+    expect(r.skip).toBeDefined()
+    expect(isComputed).toBe(false)
+  })
+
   test('subagent events ignored', async ($, on) => {
     const w = world(on, 90)
     let told: string | undefined = 'untouched'

@@ -258,14 +258,27 @@ describe('compactVerdict', () => {
     }
   })
 
-  test('passes manual, plugin and precompute compactions untouched', () => {
-    for (const trigger of ['manual', 'plugin', 'precompute']) {
+  test('passes manual and plugin compactions untouched', () => {
+    for (const trigger of ['manual', 'plugin']) {
       expect(compactVerdict('wrapping', trigger, true, 50)).toBe('pass')
     }
   })
 
+  // A summary computed ahead of time has been seen installed past the veto,
+  // and it never carries the handoff instructions: none is computed while on.
+  test('vetoes a precompute of the main loop in every phase', () => {
+    for (const phase of ['armed', 'paused', 'wrapping', 'reminded', 'clearing', 'resumed', 'stood_down'] as const) {
+      expect(compactVerdict(phase, 'precompute', true, 81)).toBe('veto')
+    }
+  })
+
+  test('a precompute is vetoed past the ceiling too: the compaction itself then runs, computed live', () => {
+    expect(compactVerdict('wrapping', 'precompute', true, 96)).toBe('veto')
+  })
+
   test('passes subagent compactions untouched', () => {
     expect(compactVerdict('wrapping', 'auto', false, 50)).toBe('pass')
+    expect(compactVerdict('armed', 'precompute', false, 85)).toBe('pass')
   })
 })
 
@@ -335,5 +348,12 @@ describe('machine, /handoff off and on', () => {
       expect(compactVerdict(phase, 'auto', true, 92, true)).toBe('pass')
     }
     expect(compactVerdict('wrapping', 'auto', true, 92, true)).toBe('veto')
+  })
+
+  test('off: a precompute passes untouched, unless a handoff is under way', () => {
+    for (const phase of ['armed', 'paused', 'resumed', 'stood_down'] as const) {
+      expect(compactVerdict(phase, 'precompute', true, 85, true)).toBe('pass')
+    }
+    expect(compactVerdict('wrapping', 'precompute', true, 85, true)).toBe('veto')
   })
 })
