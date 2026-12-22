@@ -1,6 +1,6 @@
 {
   "name": "auto-handoff",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "When the context reaches a threshold, Claude finishes the step it is on and writes a handoff file; the session is then cleared and resumed from the handoff, with no keystrokes.",
   "author": {
     "name": "Hrvoje Kindl",
