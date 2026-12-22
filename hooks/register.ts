@@ -1,7 +1,7 @@
 import type { EngineInterface, On, PluginOptions, RenderElement } from 'claude-code'
 
 import { clearSession } from './clear'
-import { clampThreshold, helpAnswer, offAnswer, onAnswer, orderOf, overridesOf, thresholdAnswer, unknownAnswer } from './command'
+import { helpAnswer, offAnswer, onAnswer, orderOf, overridesOf, thresholdAnswer, unknownAnswer } from './command'
 import type { Order, Overrides, Standing } from './command'
 import { compactVerdict, initial, isHeard, isUnderWay, step } from './machine'
 import { claimPending, dropPending, hasPending } from './pending'
@@ -9,8 +9,10 @@ import { REPLY_HEADER, REPLY_ROWS, replyOf, replyRowTextOf, replyTextOf } from '
 import { CHECK_MS, fingerprintOf, look } from './selfupdate'
 import { barOf, markOf, OFF_MARK, withMark } from './status'
 import type { Watch } from './selfupdate'
+import { clampThreshold, percentAt, readThreshold, windowFor } from './threshold'
 import type { Action, Input, Phase, State } from './machine'
 import { COMPACT_INSTRUCTIONS, clearingText, continueText, handoffPathOf, notice, reminderText, resumeText, wrapUpText } from './texts'
+import { holdWindow } from './window'
 
 const DEFAULT_THRESHOLD = 70
 /** How often, and how many times, a resume waits for the clear's new session id. */
@@ -52,8 +54,10 @@ type Ctx = {
   code?: Watch
 }
 
-/** The `threshold` setting as a percentage: default 70, clamped to 10..94. */
+/** The `threshold` setting, a percentage or tokens (threshold.ts), brought into its range; default 70. */
 export function thresholdOf(value: unknown): number {
+  const read = typeof value === 'string' ? readThreshold(value.trim()) : undefined
+  if (read !== undefined) return read.threshold
   const n = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10)
   if (!Number.isFinite(n)) return DEFAULT_THRESHOLD
   return clampThreshold(n)
@@ -72,25 +76,45 @@ function hasOverrides(ctx: Ctx): boolean {
   return Object.keys(ctx.overrides).length > 0
 }
 
+/** The window the plugin sizes for this session: for a threshold in tokens, while on. */
+function windowNow(ctx: Ctx): number | undefined {
+  return ctx.isActive && !isOffNow(ctx) ? windowFor(thresholdNow(ctx)) : undefined
+}
+
+/** Sizes the auto-compact window for the threshold in force, or gives the person's back (window.ts). */
+async function fitWindow($: EngineInterface, ctx: Ctx): Promise<void> {
+  try {
+    if (!(await holdWindow($, windowNow(ctx)))) return
+    ctx.window = undefined
+    $.ui.invalidate('ui.render')
+  } catch (err) {
+    debug($, err)
+  }
+}
+
+/**
+ * The auto-compact window in force. It comes from a `summary` breakdown,
+ * estimated locally but not free, so it is read once a minute, or when the
+ * model's window (`model`) changes, or the plugin sizes it anew.
+ */
+async function compactWindowOf($: EngineInterface, ctx: Ctx, model: number): Promise<number | undefined> {
+  const now = await $.clock.now()
+  const held = ctx.window
+  if (held && held.model === model && now - held.readAt < WINDOW_TTL_MS) return held.compact
+  const raw = (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens
+  if (raw === undefined || raw <= 0) return undefined
+  ctx.window = { model, compact: raw, readAt: now }
+  return raw
+}
+
 /**
  * The context fill as `/context` and the status line show it: tokens over the
  * auto-compact window. (`context.percent` is over the model's whole window,
- * which can be far larger: 1M against a 400k compaction window.) The window
- * comes from a `summary` breakdown, estimated locally but not free, so it is
- * read once a minute, or when the model's window changes.
+ * which can be far larger: 1M against a 400k compaction window.)
  */
 async function percentOf($: EngineInterface, ctx: Ctx): Promise<number> {
   const { context } = await $.session.usage()
-  const now = await $.clock.now()
-  const held = ctx.window
-  let compact = held && held.model === context.window && now - held.readAt < WINDOW_TTL_MS ? held.compact : undefined
-  if (compact === undefined) {
-    const raw = (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens
-    if (raw !== undefined && raw > 0) {
-      ctx.window = { model: context.window, compact: raw, readAt: now }
-      compact = raw
-    }
-  }
+  const compact = await compactWindowOf($, ctx, context.window)
   if (context.tokens === undefined || compact === undefined) return context.percent ?? 0
   return Math.round((100 * context.tokens) / compact)
 }
@@ -178,7 +202,7 @@ async function restoreOverrides($: EngineInterface): Promise<Overrides | undefin
 async function apply($: EngineInterface, ctx: Ctx, input: Input): Promise<string[]> {
   // Off for the session, the fill is not heard; the save below still runs.
   const outcome = isHeard(ctx.state.phase, input, isOffNow(ctx))
-    ? step(ctx.state, input, thresholdNow(ctx))
+    ? step(ctx.state, input, percentAt(thresholdNow(ctx)))
     : { state: ctx.state, actions: [] }
   ctx.state = outcome.state
   const context: string[] = []
@@ -361,6 +385,7 @@ async function resumeIfClaimed($: EngineInterface, ctx: Ctx, root: string, from:
   }
   if (claim.kind === 'claimed') {
     ctx.overrides = overridesOf(claim.pending.overrides) ?? ctx.overrides
+    await fitWindow($, ctx)
     return resume($, ctx, claim.pending.path, claim.pending.reply)
   }
   if (claim.kind === 'wait' && from !== undefined && ctx.state.handoffPath !== undefined) {
@@ -377,6 +402,7 @@ async function resumeAfterLoad($: EngineInterface, ctx: Ctx): Promise<void> {
   const restored = await restore($)
   if (restored !== undefined) ctx.state = restored
   ctx.overrides = (await restoreOverrides($)) ?? ctx.overrides
+  await fitWindow($, ctx)
   // The status line was drawn at the start, before these were known.
   $.ui.invalidate('ui.render')
   if (ctx.state.phase === 'clearing') return clearAndResume($, ctx)
@@ -436,7 +462,7 @@ async function registerCommand($: EngineInterface): Promise<void> {
     await $.command.register({
       name: 'handoff',
       description: 'How auto-handoff stands and how to use it; /handoff now hands off to a fresh session now',
-      argumentHint: '[now|off|on|threshold N]',
+      argumentHint: '[now|off|on|threshold N|Nk]',
     })
   } catch (err) {
     debug($, err)
@@ -449,9 +475,11 @@ async function registerCommand($: EngineInterface): Promise<void> {
  */
 async function standingOf($: EngineInterface, ctx: Ctx): Promise<Standing> {
   let percent: number | undefined
+  let window: number | undefined
   try {
-    const isMeasured = (await $.session.usage()).context.tokens !== undefined
-    percent = isMeasured ? await percentOf($, ctx) : undefined
+    const { context } = await $.session.usage()
+    percent = context.tokens !== undefined ? await percentOf($, ctx) : undefined
+    window = windowNow(ctx) !== undefined ? await compactWindowOf($, ctx, context.window) : undefined
   } catch (err) {
     debug($, err)
   }
@@ -460,6 +488,7 @@ async function standingOf($: EngineInterface, ctx: Ctx): Promise<Standing> {
     threshold: thresholdNow(ctx),
     isOwnThreshold: ctx.overrides.threshold !== undefined,
     ...(percent === undefined ? {} : { percent }),
+    ...(window === undefined ? {} : { window }),
   }
 }
 
@@ -467,7 +496,7 @@ async function standingOf($: EngineInterface, ctx: Ctx): Promise<Standing> {
 async function fillBarOf($: EngineInterface, ctx: Ctx, isDim: boolean): Promise<string | undefined> {
   try {
     if ((await $.session.usage()).context.tokens === undefined) return undefined
-    return barOf(await percentOf($, ctx), thresholdNow(ctx), isDim)
+    return barOf(await percentOf($, ctx), percentAt(thresholdNow(ctx)), isDim)
   } catch (err) {
     debug($, err)
     return undefined
@@ -490,6 +519,7 @@ async function answerTo($: EngineInterface, ctx: Ctx, order: Order): Promise<str
       const was = { wasOff: isOffNow(ctx), phase: ctx.state.phase }
       ctx.overrides = { ...ctx.overrides, isOff: true }
       await watch($, ctx, async () => ({ kind: 'off' }))
+      await fitWindow($, ctx)
       $.ui.invalidate('ui.render')
       return offAnswer(was)
     }
@@ -498,14 +528,16 @@ async function answerTo($: EngineInterface, ctx: Ctx, order: Order): Promise<str
       const wasOn = !isOffNow(ctx)
       ctx.overrides = { ...ctx.overrides, isOff: false }
       await watch($, ctx, async () => ({ kind: 'on' }))
+      await fitWindow($, ctx)
       $.ui.invalidate('ui.render')
       return onAnswer({ wasOn, ...(await standingOf($, ctx)) })
     }
 
     case 'threshold':
-      if (order.percent !== undefined) {
-        ctx.overrides = { ...ctx.overrides, threshold: order.percent }
+      if (order.threshold !== undefined) {
+        ctx.overrides = { ...ctx.overrides, threshold: order.threshold }
         await save($, ctx)
+        await fitWindow($, ctx)
       }
       return thresholdAnswer(order, await standingOf($, ctx))
 
@@ -552,7 +584,11 @@ export function register(on: On, options: PluginOptions): void {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     ctx.isActive = e.surface === 'terminal' && e.isInteractive
-    if (!ctx.isActive) return r
+    if (!ctx.isActive) {
+      // Started from a session whose window the plugin sized: not for this one.
+      await fitWindow($, ctx)
+      return r
+    }
     // A status line drawn before this (at a reload, say) has no mark yet.
     $.ui.invalidate('ui.render')
     await registerCommand($)

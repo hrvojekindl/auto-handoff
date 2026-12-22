@@ -149,7 +149,8 @@ in `settings.json`:
   status line keeps the fill and a dim `⇄ off`. `/handoff on` still turns it
   on for one session. To show nothing at all, disable the plugin instead
   (`claude plugin disable auto-handoff@auto-handoff`).
-- `threshold`: percent of the context window, 10 to 94.
+- `threshold`: percent of the context window, 10 to 94, or a number of tokens,
+  such as `"400k"` (see [below](#a-threshold-in-tokens)).
 - `fillBar`: `false` leaves the fill bar out of the status line; the `⇄` mark
   stays.
 
@@ -164,10 +165,27 @@ auto-compact window, not the model's full window.
 
 The default, 70%, leaves room for the wrap-up. Finishing a step and writing
 the handoff usually adds 2 to 4 points of fill, and sometimes up to 8.
-Claude Code's own compaction fires at about 92% of that window. The plugin
-holds it off during a wrap-up, but only up to 95%: past that, the session is
-compacted before the clear. A wrap-up that starts at 90% can get there. Stay
-at 80% or below.
+Claude Code's own compaction fires 33k tokens before the end of that window:
+at about 92% of a 400k window. The plugin holds it off during a wrap-up, but
+only up to 95%: past that, the session is compacted before the clear. A
+wrap-up that starts at 90% can get there. Stay at 80% or below.
+
+### A threshold in tokens
+
+With `"threshold": "400k"`, or `/handoff threshold 400k` for one session, the
+handoff comes at about 400k tokens, whatever the size of the auto-compact
+window. (`0.4m` and `400000` work too; 100k is the least.) The plugin sizes
+that window so that your threshold sits at 70% of it: 572k for 400k. The
+percentage in the status line and in `/context` is of that window.
+
+- It works on every model. One whose context is too small for that window
+  uses its own maximum and hands off at 70% of it: at 140k with a 200k
+  context, at 700k at most with 1M. `/handoff` says so when that is the case.
+- Your settings aren't touched. The plugin sets
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` for the running session only, so sizes you
+  saved with `/autocompact` are ignored meanwhile, and `/autocompact` can't
+  change the window. Subagents get the same window.
+- `/handoff off`, or a threshold in percent, gives you your own window back.
 
 ## `/handoff`
 
@@ -180,7 +198,9 @@ at 80% or below.
   compacts as usual. Typed during a wrap-up, it calls that handoff off.
 - `/handoff on`: turns it back on.
 - `/handoff threshold 60` (or `/handoff 60`): sets this session's threshold,
-  10 to 94.
+  10 to 94 percent.
+- `/handoff threshold 400k` (or `/handoff 400k`): sets it in tokens, and sizes
+  the auto-compact window for it.
 - `/handoff threshold`: shows the threshold, where it comes from, and how full
   the context is now.
 
@@ -220,6 +240,8 @@ type-checks the hooks and tests.
 | `hooks/machine.ts` | The handoff state machine: a state and an input in, the next state and actions out. No engine calls. |
 | `hooks/register.ts` | The wiring: feeds engine events to the machine and carries out its actions. |
 | `hooks/command.ts` | `/handoff`: what it asks for and what it answers. |
+| `hooks/threshold.ts` | The threshold, in percent or tokens: how it is read, bounded and named. |
+| `hooks/window.ts` | Sizes the auto-compact window for a threshold in tokens, and gives yours back. |
 | `hooks/texts.ts` | What Claude is told: the wrap-up, the reminder, the note on a turn before the clear, the resume, and the compaction instructions. |
 | `hooks/clear.ts`, `hooks/pending.ts` | The clear, and the resume it owes, kept across a plugin reload. |
 | `hooks/reply.ts` | The last reply shown at the top of the fresh session. |

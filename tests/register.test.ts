@@ -17,6 +17,8 @@ const NOTIFICATION = { text: '<task-notification>build finished</task-notificati
   wait: false
 }
 
+const WINDOW_VAR = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+
 type World = {
   percent: number
   submitted: { text: string; wait?: boolean }[]
@@ -59,6 +61,10 @@ type World = {
   isUnmeasured?: boolean
   /** The next `$.fs.stat` says it is reached, then waits: a hook still in flight when another fires. */
   holdStat?: { reached: () => void; until: Promise<void> }
+  /** The process's environment; the compaction window follows its variable, as the engine has it. */
+  env: Map<string, string>
+  /** The engine holds the plugin's writes to the environment. */
+  refuseEnv?: boolean
 }
 
 /**
@@ -90,7 +96,15 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
     appended: [],
     kept: new Map(),
     commands: [],
+    env: new Map(),
   }
+  on('env.get', (_$, e) => ({ value: w.env.get(e.name) }))
+  on('env.set', (_$, e) => {
+    if (w.refuseEnv) return { value: { deny: 'held by the organization' } }
+    if (e.value === undefined) w.env.delete(e.name)
+    else w.env.set(e.name, e.value)
+    return { value: {} }
+  })
   on('session.messages', (_$, e) => {
     const last = (e as { last?: number }).last
     return { value: last === undefined ? w.rows : w.rows.slice(-last) } as never
@@ -105,14 +119,16 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   // As the engine has it: `context.percent` is over the model's 1M window; the
-  // compaction window (400k here) only comes with a breakdown.
+  // compaction window (400k here, unless the variable sizes it) only comes
+  // with a breakdown. `w.percent` is of 400k.
   on('session.usage', (_$, e) => {
     if (w.isUnmeasured) return { value: { startedAt: 0, context: { window: w.modelWindow }, rateLimits: [] } }
     const tokens = w.percent * 4000
     const isBreakdown = Boolean((e as { breakdown?: string } | undefined)?.breakdown)
     if (isBreakdown) w.breakdowns += 1
+    const compact = Math.min(w.modelWindow, Number(w.env.get(WINDOW_VAR) ?? 400_000))
     const breakdown = isBreakdown
-      ? ({ rawMaxTokens: 400_000, maxTokens: 400_000, totalTokens: tokens, percentage: w.percent } as never)
+      ? ({ rawMaxTokens: compact, maxTokens: compact, totalTokens: tokens, percentage: (100 * tokens) / compact } as never)
       : undefined
     return {
       value: {
@@ -274,6 +290,13 @@ describe('register', () => {
     expect(thresholdOf(65)).toBe(65)
     expect(thresholdOf('3')).toBe(10)
     expect(thresholdOf('99')).toBe(94)
+  })
+
+  test('thresholdOf: tokens', () => {
+    expect(thresholdOf('400k')).toBe(400_000)
+    expect(thresholdOf(' 0.4M ')).toBe(400_000)
+    expect(thresholdOf(400_000)).toBe(400_000)
+    expect(thresholdOf('20k')).toBe(100_000)
   })
 
   test('below threshold nothing happens', async ($, on) => {
@@ -1419,5 +1442,144 @@ describe('register, /handoff choices last the session', () => {
     w.percent = 90
     const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
     expect(ran.context).toBeUndefined()
+  })
+})
+
+describe('register, a threshold in tokens', () => {
+  const TOKENS = { options: { threshold: '400k' } }
+  /** Starts a session, up to the timer that restores what an earlier copy kept. */
+  async function start($: Engine, w: World) {
+    await $.session.start(SESSION)
+    await w.clock.settle()
+  }
+
+  test('sizes the window so that it sits at 70%, and hands off there', TOKENS, async ($, on) => {
+    const w = world(on, 98)
+    await start($, w)
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+    // 392k of 572k is 69%; 400k is 70%.
+    const before = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    expect(before.context).toBeUndefined()
+    w.percent = 100
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    expect(pathIn(ran.context)).toBeDefined()
+    expect(w.logs.some(l => l.startsWith('context at 70%'))).toBe(true)
+  })
+
+  test('the bar measures against that window, its colours against 70%', TOKENS, async ($, on) => {
+    const w = world(on, 100)
+    await start($, w)
+    expect(await statusLine($, w)).toBe('A │ B │ \x1b[31m███████░░░ 70%\x1b[0m \x1b[2m⇄ handoff\x1b[0m')
+  })
+
+  test('a percentage leaves the window alone', async ($, on) => {
+    const w = world(on, 10)
+    await start($, w)
+    await slash($, 'threshold 60')
+    await slash($, 'off')
+    await slash($, 'on')
+    expect([...w.env]).toEqual([])
+  })
+
+  test('off gives the window back, on sizes it again', TOKENS, async ($, on) => {
+    const w = world(on, 40)
+    await start($, w)
+    await slash($, 'off')
+    expect([...w.env]).toEqual([])
+    expect(await statusLine($, w)).toContain('40%')
+    expect(await slash($, 'on')).toBe(
+      'on for this session: hands off when the context reaches 400k tokens, 70% of the window (now 28%)',
+    )
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+  })
+
+  test("a window the person's own variable set comes back", TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    w.env.set(WINDOW_VAR, '300000')
+    await start($, w)
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+    await slash($, 'threshold 500k')
+    expect(w.env.get(WINDOW_VAR)).toBe('715000')
+    await slash($, 'threshold 60')
+    expect([...w.env]).toEqual([[WINDOW_VAR, '300000']])
+  })
+
+  test('for this session: sizes the window and says what it means', async ($, on) => {
+    const w = world(on, 55)
+    await start($, w)
+    expect(await slash($, 'threshold 400k')).toBe('threshold for this session: 400k tokens, 70% of the window (now 38%)')
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+    expect(w.kept.get('overrides')).toEqual({ threshold: 400_000 })
+  })
+
+  test('the line on screen follows the window at once', async ($, on) => {
+    const w = world(on, 55)
+    await start($, w)
+    const ui = await $.ui.mount({ plugin: 'auto-handoff', surface: 'terminal', component: 'StatusLine', props: LINE })
+    expect(w.statusText).toContain('55%')
+    await slash($, 'threshold 400k')
+    await ui.find({ type: 'Text' })
+    expect(w.statusText).toContain('38%')
+    await ui.unmount()
+  })
+
+  test("a model too small for it: 70% of that model's own window, and the answer says so", TOKENS, async ($, on) => {
+    const w = world(on, 34)
+    w.modelWindow = 200_000
+    await start($, w)
+    expect(await slash($, 'threshold')).toBe(
+      'hands off when the context reaches 140k tokens, 70% of the 200k window, which is too small for 400k (now 68%), from your settings',
+    )
+    w.percent = 35
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
+    expect(pathIn(ran.context)).toBeDefined()
+  })
+
+  test("a reloaded copy does not take the window an earlier copy sized for the person's", TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    w.env.set(WINDOW_VAR, '572000')
+    w.env.set('AUTO_HANDOFF_WINDOW_WAS', '')
+    await start($, w)
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+    await slash($, 'off')
+    expect([...w.env]).toEqual([])
+  })
+
+  test('a reloaded copy turned off with /handoff off leaves the window as the person has it', TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    w.kept.set('overrides', { isOff: true })
+    await start($, w)
+    expect([...w.env]).toEqual([])
+  })
+
+  test('a copy loaded after the clear sizes the window the handoff carried', async ($, on) => {
+    const w = world(on, 10, {
+      'pending-resume:s0': { path: `${DIR}/a.md`, root: '/work', fromSession: 's0', at: 0, overrides: { threshold: 400_000 } },
+    })
+    await start($, w)
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+  })
+
+  test('disabled: the window is left alone', { options: { enabled: false, threshold: '400k' } }, async ($, on) => {
+    const w = world(on, 10)
+    await start($, w)
+    expect([...w.env]).toEqual([])
+  })
+
+  test('a headless run started from the session puts the old window back for itself', TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    w.env.set(WINDOW_VAR, '572000')
+    w.env.set('AUTO_HANDOFF_WINDOW_WAS', '300000')
+    await $.session.start({ ...SESSION, isInteractive: false })
+    await w.clock.settle()
+    expect([...w.env]).toEqual([[WINDOW_VAR, '300000']])
+  })
+
+  test('a window the engine will not let it size: says what it hands off at', TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    w.refuseEnv = true
+    await start($, w)
+    expect(await slash($, 'threshold')).toContain('280k tokens, 70% of the 400k window, which is too small for 400k')
+    expect(w.logs.some(l => l.includes('held by the organization'))).toBe(true)
   })
 })

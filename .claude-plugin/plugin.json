@@ -25,8 +25,8 @@
     },
     "threshold": {
       "type": "string",
-      "title": "Auto-handoff threshold (%)",
-      "description": "Context fill, as a percentage of the window (as /context shows it), at which Claude wraps up and hands off. 10 to 94; default 70. /handoff threshold N changes it for one session.",
+      "title": "Auto-handoff threshold (% or tokens)",
+      "description": "Context fill at which Claude wraps up and hands off: a percentage of the window (as /context shows it), 10 to 94, or a number of tokens, such as 400k, for which the plugin sizes the auto-compact window. Default 70. /handoff threshold N changes it for one session.",
       "required": false,
       "default": "70"
     },
