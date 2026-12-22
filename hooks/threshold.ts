@@ -73,6 +73,11 @@ function short(tokens: number): string {
   return tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(2))}m` : `${Number((tokens / 1_000).toFixed(1))}k`
 }
 
+/** The context's tokens now as an answer names them, to the thousand; undefined beside a percentage, which is told in percent alone. */
+export function fillName(threshold: number, tokens: number): string | undefined {
+  return isTokens(threshold) ? short(Math.round(tokens / 1_000) * 1_000) : undefined
+}
+
 /**
  * A threshold as an answer names it. Tokens come with the percentage the
  * status line shows there, and, where the window (`window`) is not the one
@@ -104,6 +109,6 @@ export function nameWhileOff(threshold: number, window?: number, tokens?: number
   const at = isShort ? reachedIn(window) : threshold
   return {
     name: isShort ? nameOf(threshold, window) : `${short(threshold)} tokens`,
-    now: tokens === undefined ? '' : ` (now ${short(tokens)}${tokens >= at ? ', past it already' : ''})`,
+    now: tokens === undefined ? '' : ` (now ${fillName(threshold, tokens)}${tokens >= at ? ', past it already' : ''})`,
   }
 }

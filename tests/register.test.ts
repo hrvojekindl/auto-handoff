@@ -1520,7 +1520,7 @@ describe('register, a threshold in tokens', () => {
     expect([...w.env]).toEqual([])
     expect(await statusLine($, w)).toContain('40%')
     expect(await slash($, 'on')).toBe(
-      'on for this session: hands off when the context reaches 400k tokens, 70% of the window (now 28%)',
+      'on for this session: hands off when the context reaches 400k tokens, 70% of the window (now 160k, 28%)',
     )
     expect(w.env.get(WINDOW_VAR)).toBe('572000')
   })
@@ -1549,7 +1549,7 @@ describe('register, a threshold in tokens', () => {
   test('for this session: sizes the window and says what it means', async ($, on) => {
     const w = world(on, 55)
     await start($, w)
-    expect(await slash($, 'threshold 400k')).toBe('threshold for this session: 400k tokens, 70% of the window (now 38%)')
+    expect(await slash($, 'threshold 400k')).toBe('threshold for this session: 400k tokens, 70% of the window (now 220k, 38%)')
     expect(w.env.get(WINDOW_VAR)).toBe('572000')
     expect(w.kept.get('overrides')).toEqual({ threshold: 400_000 })
   })
@@ -1570,7 +1570,7 @@ describe('register, a threshold in tokens', () => {
     w.modelWindow = 200_000
     await start($, w)
     expect(await slash($, 'threshold')).toBe(
-      'hands off when the context reaches 140k tokens, 70% of the 200k window, which is too small for 400k (now 68%), from your settings',
+      'hands off when the context reaches 140k tokens, 70% of the 200k window, which is too small for 400k (now 136k, 68%), from your settings',
     )
     w.percent = 35
     const ran = (await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran
@@ -1637,7 +1637,7 @@ describe('register, a threshold in tokens', () => {
     slow.release()
     // 300k tokens: 75% of the 400k window, 52% of the one sized for the threshold.
     expect((await call).context).toBeUndefined()
-    expect(await answer).toContain('(now 52%)')
+    expect(await answer).toContain('(now 300k, 52%)')
     expect(((await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran).context).toBeUndefined()
   })
 

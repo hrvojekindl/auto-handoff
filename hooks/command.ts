@@ -6,7 +6,7 @@
  */
 
 import { isUnderWay, type Phase } from './machine'
-import { MAX_THRESHOLD, MIN_THRESHOLD, MIN_TOKENS, clampThreshold, nameOf, nameWhileOff, percentAt, readThreshold } from './threshold'
+import { MAX_THRESHOLD, MIN_THRESHOLD, MIN_TOKENS, clampThreshold, fillName, nameOf, nameWhileOff, percentAt, readThreshold } from './threshold'
 
 /** What `/handoff <args>` asks for. An order for the threshold without one asks what it is. */
 export type Order =
@@ -70,11 +70,21 @@ function thresholdName(s: Standing): string {
   return (s.isOff ? nameWhileOff(s.threshold, s.window)?.name : undefined) ?? nameOf(s.threshold, s.window)
 }
 
+/** The fill now as the status line shows it, led by its tokens beside a threshold in tokens: `45%`, `286k, 50%`. */
+function fillOf(s: Standing & { percent: number }): string {
+  const tokens = s.tokens === undefined ? undefined : fillName(s.threshold, s.tokens)
+  return tokens === undefined ? `${s.percent}%` : `${tokens}, ${s.percent}%`
+}
+
+function isMeasured(s: Standing): s is Standing & { percent: number } {
+  return s.percent !== undefined
+}
+
 function nowOf(s: Standing): string {
   const whileOff = s.isOff ? nameWhileOff(s.threshold, s.window, s.tokens) : undefined
   if (whileOff !== undefined) return whileOff.now
-  if (s.percent === undefined) return ''
-  return s.percent >= percentAt(s.threshold) ? ` (now ${s.percent}%, past it already)` : ` (now ${s.percent}%)`
+  if (!isMeasured(s)) return ''
+  return ` (now ${fillOf(s)}${s.percent >= percentAt(s.threshold) ? ', past it already' : ''})`
 }
 
 function whenOf(s: Standing): string {
@@ -124,7 +134,7 @@ function standingLine(s: Standing & { phase: Phase }): string {
   const from = s.isOwnThreshold ? 'set for this session' : 'from your settings'
   if (s.isOff) return `off for this session — its threshold is ${thresholdName(s)}${nowOf(s)}, ${from}`
   if (s.phase === 'stood_down') {
-    return `stood down — this session is left to compaction until the context drops below ${thresholdName(s)}${s.percent === undefined ? '' : ` (now ${s.percent}%)`}`
+    return `stood down — this session is left to compaction until the context drops below ${thresholdName(s)}${isMeasured(s) ? ` (now ${fillOf(s)})` : ''}`
   }
   return `on — ${whenOf(s)}, ${from}`
 }

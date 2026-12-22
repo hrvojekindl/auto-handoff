@@ -102,6 +102,10 @@ describe('/handoff, the answers', () => {
     expect(onAnswer({ wasOn: true, ...ON })).toContain('already on')
   })
 
+  test('a percentage: the fill stays a percentage, whatever its tokens', () => {
+    expect(onAnswer({ wasOn: false, ...ON, tokens: 180_000 })).toContain('70% (now 45%)')
+  })
+
   test('on, past the threshold already', () => {
     expect(onAnswer({ wasOn: false, ...ON, percent: 80 })).toContain('(now 80%, past it already)')
   })
@@ -123,13 +127,16 @@ describe('/handoff, the answers', () => {
     expect(high).toContain('94%, the highest it goes')
   })
 
-  test('a threshold in tokens: with the percentage the status line shows', () => {
-    const s = { ...ON, threshold: 400_000, isOwnThreshold: true, percent: 12, window: 572_000 }
+  test('a threshold in tokens: the fill in tokens too, with the percentage the status line shows', () => {
+    const s = { ...ON, threshold: 400_000, isOwnThreshold: true, percent: 50, tokens: 286_412, window: 572_000 }
     expect(thresholdAnswer({ kind: 'threshold', threshold: 400_000 }, s)).toBe(
-      'threshold for this session: 400k tokens, 70% of the window (now 12%)',
+      'threshold for this session: 400k tokens, 70% of the window (now 286k, 50%)',
     )
-    expect(onAnswer({ wasOn: false, ...s, percent: 71 })).toBe(
-      'on for this session: hands off when the context reaches 400k tokens, 70% of the window (now 71%, past it already)',
+    expect(onAnswer({ wasOn: false, ...s, percent: 71, tokens: 406_000 })).toBe(
+      'on for this session: hands off when the context reaches 400k tokens, 70% of the window (now 406k, 71%, past it already)',
+    )
+    expect(helpAnswer({ ...s, percent: 71, tokens: 406_000, phase: 'stood_down' })).toContain(
+      'drops below 400k tokens, 70% of the window (now 406k, 71%)',
     )
   })
 
@@ -144,6 +151,7 @@ describe('/handoff, the answers', () => {
       'off for this session (`/handoff on` turns it on); its threshold is 400k tokens (now 300k), from your settings',
     )
     expect(helpAnswer({ ...s, phase: 'armed' })).toContain('its threshold is 400k tokens (now 300k), from your settings')
+    expect(helpAnswer({ ...s, tokens: 299_700, phase: 'armed' })).toContain('(now 300k)')
     expect(thresholdAnswer({ kind: 'threshold', threshold: 400_000 }, s)).toContain('threshold for this session: 400k tokens (now 300k).')
     expect(thresholdAnswer({ kind: 'threshold' }, { ...s, tokens: 420_000 })).toContain('400k tokens (now 420k, past it already)')
     expect(thresholdAnswer({ kind: 'threshold' }, { ...s, percent: undefined, tokens: undefined })).toContain('400k tokens, from')
