@@ -9,7 +9,7 @@ import { REPLY_HEADER, REPLY_ROWS, replyOf, replyRowTextOf, replyTextOf } from '
 import { CHECK_MS, fingerprintOf, look } from './selfupdate'
 import { barOf, markOf, OFF_MARK, withMark } from './status'
 import type { Watch } from './selfupdate'
-import { clampThreshold, percentAt, readThreshold, windowFor } from './threshold'
+import { MAX_THRESHOLD, clampThreshold, percentAt, readThreshold, windowFor } from './threshold'
 import type { Action, Input, Phase, State } from './machine'
 import { COMPACT_INSTRUCTIONS, clearingText, continueText, handoffPathOf, notice, reminderText, resumeText, wrapUpText } from './texts'
 import { holdWindow } from './window'
@@ -50,6 +50,8 @@ type Ctx = {
    */
   overrides: Overrides
   window?: { model: number; compact: number; readAt: number }
+  /** The last resize of the window (fitWindow), done or under way: a new promise each. */
+  fitting: Promise<void>
   /** The plugin's own code, watched for changes (see selfupdate.ts). */
   code?: Watch
 }
@@ -58,7 +60,8 @@ type Ctx = {
 export function thresholdOf(value: unknown): number {
   const read = typeof value === 'string' ? readThreshold(value.trim()) : undefined
   if (read !== undefined) return read.threshold
-  const n = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10)
+  // Not a threshold as written: the number it starts with, as a percentage.
+  const n = typeof value === 'number' ? value : Math.min(MAX_THRESHOLD, Number.parseInt(String(value ?? ''), 10))
   if (!Number.isFinite(n)) return DEFAULT_THRESHOLD
   return clampThreshold(n)
 }
@@ -81,30 +84,47 @@ function windowNow(ctx: Ctx): number | undefined {
   return ctx.isActive && !isOffNow(ctx) ? windowFor(thresholdNow(ctx)) : undefined
 }
 
-/** Sizes the auto-compact window for the threshold in force, or gives the person's back (window.ts). */
-async function fitWindow($: EngineInterface, ctx: Ctx): Promise<void> {
-  try {
-    if (!(await holdWindow($, windowNow(ctx)))) return
+/**
+ * Sizes the auto-compact window for the threshold in force, or gives the
+ * person's back (window.ts). One at a time, each for what is in force when its
+ * turn comes: hooks run side by side, and two at once could leave the window
+ * sized with nothing kept to give back. Call it in the same step as the change
+ * it follows, before any await: the fill is then measured after it (percentOf).
+ */
+function fitWindow($: EngineInterface, ctx: Ctx): Promise<void> {
+  const before = ctx.fitting
+  ctx.fitting = (async () => {
+    await before
+    try {
+      if (!(await holdWindow($, windowNow(ctx)))) return
+      $.ui.invalidate('ui.render')
+    } catch (err) {
+      log($, `the auto-compact window could not be sized for the threshold: ${err instanceof Error ? err.message : String(err)}`)
+    }
     ctx.window = undefined
-    $.ui.invalidate('ui.render')
-  } catch (err) {
-    debug($, err)
-  }
+  })()
+  return ctx.fitting
 }
 
 /**
  * The auto-compact window in force. It comes from a `summary` breakdown,
  * estimated locally but not free, so it is read once a minute, or when the
- * model's window (`model`) changes, or the plugin sizes it anew.
+ * model's window (`model`) changes, or the plugin sizes it anew. A resize is
+ * waited for, and a read that one overtook is made again.
  */
 async function compactWindowOf($: EngineInterface, ctx: Ctx, model: number): Promise<number | undefined> {
-  const now = await $.clock.now()
-  const held = ctx.window
-  if (held && held.model === model && now - held.readAt < WINDOW_TTL_MS) return held.compact
-  const raw = (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens
-  if (raw === undefined || raw <= 0) return undefined
-  ctx.window = { model, compact: raw, readAt: now }
-  return raw
+  for (;;) {
+    const { fitting } = ctx
+    await fitting
+    const now = await $.clock.now()
+    const held = ctx.window
+    const isFresh = held !== undefined && held.model === model && now - held.readAt < WINDOW_TTL_MS
+    const compact = isFresh ? held.compact : (await $.session.usage({ breakdown: 'summary' })).context.breakdown?.rawMaxTokens
+    if (ctx.fitting !== fitting) continue
+    if (compact === undefined || compact <= 0) return undefined
+    if (!isFresh) ctx.window = { model, compact, readAt: now }
+    return compact
+  }
 }
 
 /**
@@ -291,7 +311,7 @@ async function clearAndResume($: EngineInterface, ctx: Ctx): Promise<void> {
         isBusy: () => ctx.isBusy,
         isCancelled: () => ctx.state.phase !== 'clearing',
         log: text => log($, text),
-        stash: { path, root, fromSession: from, reply: ctx.state.reply, ...(hasOverrides(ctx) ? { overrides: ctx.overrides } : {}) },
+        stash: () => ({ path, root, fromSession: from, reply: ctx.state.reply, ...(hasOverrides(ctx) ? { overrides: ctx.overrides } : {}) }),
       }))
     if (ctx.state.phase !== 'clearing' || !isOk) {
       await dropPending($, from)
@@ -384,7 +404,8 @@ async function resumeIfClaimed($: EngineInterface, ctx: Ctx, root: string, from:
     return
   }
   if (claim.kind === 'claimed') {
-    ctx.overrides = overridesOf(claim.pending.overrides) ?? ctx.overrides
+    // What this copy holds is at least as new as the record.
+    if (!hasOverrides(ctx)) ctx.overrides = overridesOf(claim.pending.overrides) ?? ctx.overrides
     await fitWindow($, ctx)
     return resume($, ctx, claim.pending.path, claim.pending.reply)
   }
@@ -474,20 +495,25 @@ async function registerCommand($: EngineInterface): Promise<void> {
  * fill is left out before the session's first response, which measures it.
  */
 async function standingOf($: EngineInterface, ctx: Ctx): Promise<Standing> {
+  const isOff = isOffNow(ctx)
+  const wanted = windowFor(thresholdNow(ctx))
   let percent: number | undefined
+  let tokens: number | undefined
   let window: number | undefined
   try {
     const { context } = await $.session.usage()
-    percent = context.tokens !== undefined ? await percentOf($, ctx) : undefined
-    window = windowNow(ctx) !== undefined ? await compactWindowOf($, ctx, context.window) : undefined
+    tokens = context.tokens
+    percent = tokens !== undefined ? await percentOf($, ctx) : undefined
+    if (wanted !== undefined) window = isOff ? Math.min(wanted, context.window) : await compactWindowOf($, ctx, context.window)
   } catch (err) {
     debug($, err)
   }
   return {
-    isOff: isOffNow(ctx),
+    isOff,
     threshold: thresholdNow(ctx),
     isOwnThreshold: ctx.overrides.threshold !== undefined,
     ...(percent === undefined ? {} : { percent }),
+    ...(tokens === undefined ? {} : { tokens }),
     ...(window === undefined ? {} : { window }),
   }
 }
@@ -518,8 +544,8 @@ async function answerTo($: EngineInterface, ctx: Ctx, order: Order): Promise<str
     case 'off': {
       const was = { wasOff: isOffNow(ctx), phase: ctx.state.phase }
       ctx.overrides = { ...ctx.overrides, isOff: true }
-      await watch($, ctx, async () => ({ kind: 'off' }))
       await fitWindow($, ctx)
+      await watch($, ctx, async () => ({ kind: 'off' }))
       $.ui.invalidate('ui.render')
       return offAnswer(was)
     }
@@ -527,8 +553,8 @@ async function answerTo($: EngineInterface, ctx: Ctx, order: Order): Promise<str
     case 'on': {
       const wasOn = !isOffNow(ctx)
       ctx.overrides = { ...ctx.overrides, isOff: false }
-      await watch($, ctx, async () => ({ kind: 'on' }))
       await fitWindow($, ctx)
+      await watch($, ctx, async () => ({ kind: 'on' }))
       $.ui.invalidate('ui.render')
       return onAnswer({ wasOn, ...(await standingOf($, ctx)) })
     }
@@ -536,8 +562,8 @@ async function answerTo($: EngineInterface, ctx: Ctx, order: Order): Promise<str
     case 'threshold':
       if (order.threshold !== undefined) {
         ctx.overrides = { ...ctx.overrides, threshold: order.threshold }
-        await save($, ctx)
         await fitWindow($, ctx)
+        await save($, ctx)
       }
       return thresholdAnswer(order, await standingOf($, ctx))
 
@@ -579,6 +605,7 @@ export function register(on: On, options: PluginOptions): void {
     isBusy: false,
     settings: { isOff: options.enabled === false, threshold: thresholdOf(options.threshold), hasFillBar: options.fillBar !== false },
     overrides: {},
+    fitting: Promise.resolve(),
   }
 
   on('session.start', async ($, e, next) => {
@@ -597,6 +624,13 @@ export function register(on: On, options: PluginOptions): void {
       void resumeAfterLoad($, ctx).catch(err => debug($, err))
     })
     return r
+  })
+
+  // Turned off in a running session (disabled, removed): the window goes back.
+  on('session.end', { reason: 'unload' }, async ($, e, next) => {
+    ctx.isActive = false
+    await fitWindow($, ctx)
+    return next(e)
   })
 
   on('command.run', { command: 'handoff' }, async ($, e, next) => {

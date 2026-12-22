@@ -72,4 +72,8 @@ describe('threshold, as an answer names it', () => {
     expect(nameOf(400_000, 200_000)).toBe('140k tokens, 70% of the 200k window, which is too small for 400k')
     expect(nameOf(800_000, 1_000_000)).toBe('700k tokens, 70% of the 1m window, which is too small for 800k')
   })
+
+  test('tokens in a larger window than the one sized for them, which was refused: what is reached instead', () => {
+    expect(nameOf(400_000, 1_000_000)).toBe('700k tokens, 70% of the 1m window, which could not be sized for 400k')
+  })
 })

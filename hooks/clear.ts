@@ -14,8 +14,8 @@ type ClearArgs = {
   /** True once the clear should no longer happen (the person wrote, say). */
   isCancelled: () => boolean
   log: (text: string) => void
-  /** The resume this clear owes, stashed just before each attempt to run it. */
-  stash: Omit<Pending, 'at'>
+  /** The resume this clear owes, as it stands: stashed just before each attempt to run it. */
+  stash: () => Omit<Pending, 'at'>
 }
 
 async function modeOf($: EngineInterface): Promise<string | undefined> {
@@ -53,7 +53,7 @@ export async function clearSession($: EngineInterface, args: ClearArgs): Promise
     const before = await modeOf($)
     let why: string
     try {
-      await stashPending($, { ...args.stash, at: await $.clock.now() })
+      await stashPending($, { ...args.stash(), at: await $.clock.now() })
       await $.command.run({ command: 'clear' })
       const after = await modeOf($)
       if (before !== undefined && after !== undefined && before !== after) {

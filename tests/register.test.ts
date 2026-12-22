@@ -17,6 +17,21 @@ const NOTIFICATION = { text: '<task-notification>build finished</task-notificati
   wait: false
 }
 
+type Hold = { reached: () => void; until: Promise<void> }
+
+/** A hold for the world's double, the promise that it was reached, and its release. */
+function hold(): { hold: Hold; reached: Promise<void>; release: () => void } {
+  let reach = (): void => {}
+  let release = (): void => {}
+  const reached = new Promise<void>(r => (reach = r))
+  const until = new Promise<void>(r => (release = r))
+  return { hold: { reached: reach, until }, reached, release }
+}
+
+declare function setTimeout(run: () => void, ms: number): unknown
+/** Real time enough for a hook that is not held to run its course. */
+const aWhile = (): Promise<void> => new Promise(r => setTimeout(r, 20))
+
 const WINDOW_VAR = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
 
 type World = {
@@ -60,11 +75,14 @@ type World = {
   /** No response yet: the context has not been measured. */
   isUnmeasured?: boolean
   /** The next `$.fs.stat` says it is reached, then waits: a hook still in flight when another fires. */
-  holdStat?: { reached: () => void; until: Promise<void> }
+  holdStat?: Hold
   /** The process's environment; the compaction window follows its variable, as the engine has it. */
   env: Map<string, string>
   /** The engine holds the plugin's writes to the environment. */
   refuseEnv?: boolean
+  /** The next write of the window's variable, or read of the window (a breakdown), says it is reached, then waits. */
+  holdEnv?: Hold
+  holdBreakdown?: Hold
 }
 
 /**
@@ -99,7 +117,13 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
     env: new Map(),
   }
   on('env.get', (_$, e) => ({ value: w.env.get(e.name) }))
-  on('env.set', (_$, e) => {
+  on('env.set', async (_$, e) => {
+    const held = e.name === WINDOW_VAR ? w.holdEnv : undefined
+    if (held) {
+      w.holdEnv = undefined
+      held.reached()
+      await held.until
+    }
     if (w.refuseEnv) return { value: { deny: 'held by the organization' } }
     if (e.value === undefined) w.env.delete(e.name)
     else w.env.set(e.name, e.value)
@@ -121,7 +145,7 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
   // As the engine has it: `context.percent` is over the model's 1M window; the
   // compaction window (400k here, unless the variable sizes it) only comes
   // with a breakdown. `w.percent` is of 400k.
-  on('session.usage', (_$, e) => {
+  on('session.usage', async (_$, e) => {
     if (w.isUnmeasured) return { value: { startedAt: 0, context: { window: w.modelWindow }, rateLimits: [] } }
     const tokens = w.percent * 4000
     const isBreakdown = Boolean((e as { breakdown?: string } | undefined)?.breakdown)
@@ -130,6 +154,12 @@ function world(on: On, percent = 10, stored: Record<string, unknown> | false = {
     const breakdown = isBreakdown
       ? ({ rawMaxTokens: compact, maxTokens: compact, totalTokens: tokens, percentage: (100 * tokens) / compact } as never)
       : undefined
+    const held = isBreakdown ? w.holdBreakdown : undefined
+    if (held) {
+      w.holdBreakdown = undefined
+      held.reached()
+      await held.until
+    }
     return {
       value: {
         startedAt: 0,
@@ -297,6 +327,8 @@ describe('register', () => {
     expect(thresholdOf(' 0.4M ')).toBe(400_000)
     expect(thresholdOf(400_000)).toBe(400_000)
     expect(thresholdOf('20k')).toBe(100_000)
+    // Not a threshold as written: read as the number it starts with, a percentage.
+    expect(thresholdOf('4000%')).toBe(94)
   })
 
   test('below threshold nothing happens', async ($, on) => {
@@ -1493,6 +1525,16 @@ describe('register, a threshold in tokens', () => {
     expect(w.env.get(WINDOW_VAR)).toBe('572000')
   })
 
+  test('asked while off: what it would hand off at once on, not at 70% of the window as it is', TOKENS, async ($, on) => {
+    const w = world(on, 75)
+    await start($, w)
+    await slash($, 'off')
+    expect(await slash($, 'threshold')).toContain('its threshold is 400k tokens (now 300k), from your settings')
+    w.modelWindow = 200_000
+    w.percent = 25
+    expect(await slash($, 'threshold')).toContain('140k tokens, 70% of the 200k window, which is too small for 400k (now 100k)')
+  })
+
   test("a window the person's own variable set comes back", TOKENS, async ($, on) => {
     const w = world(on, 10)
     w.env.set(WINDOW_VAR, '300000')
@@ -1580,6 +1622,102 @@ describe('register, a threshold in tokens', () => {
     w.refuseEnv = true
     await start($, w)
     expect(await slash($, 'threshold')).toContain('280k tokens, 70% of the 400k window, which is too small for 400k')
-    expect(w.logs.some(l => l.includes('held by the organization'))).toBe(true)
+    expect(w.logs.some(l => l.startsWith('the auto-compact window could not be sized') && l.includes('held by the organization'))).toBe(true)
+  })
+
+  test('a window read begun before a resize is not kept after it, nor answered', async ($, on) => {
+    const w = world(on, 75)
+    await start($, w)
+    const slow = hold()
+    w.holdBreakdown = slow.hold
+    const call = $.tool.call({ tool: 'Bash', command: 'make' }) as Promise<Ran>
+    await slow.reached
+    const answer = slash($, 'threshold 400k')
+    await aWhile()
+    slow.release()
+    // 300k tokens: 75% of the 400k window, 52% of the one sized for the threshold.
+    expect((await call).context).toBeUndefined()
+    expect(await answer).toContain('(now 52%)')
+    expect(((await $.tool.call({ tool: 'Bash', command: 'make' })) as Ran).context).toBeUndefined()
+  })
+
+  test('off while the window is still being sized: it is given back all the same', TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    const slow = hold()
+    w.holdEnv = slow.hold
+    await $.session.start(SESSION)
+    const settled = w.clock.settle()
+    await slow.reached
+    const off = slash($, 'off')
+    await aWhile()
+    slow.release()
+    await off
+    await settled
+    expect([...w.env]).toEqual([])
+  })
+
+  test('on while the window is still being given back: it is sized, and off gives it back again', TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    w.env.set(WINDOW_VAR, '300000')
+    await start($, w)
+    const slow = hold()
+    w.holdEnv = slow.hold
+    const off = slash($, 'off')
+    await slow.reached
+    const again = slash($, 'on')
+    await aWhile()
+    slow.release()
+    await off
+    await again
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+    await slash($, 'off')
+    expect([...w.env]).toEqual([[WINDOW_VAR, '300000']])
+  })
+
+  test('off typed while the clear is waiting stays off after it, in the record too', async ($, on) => {
+    const stashed = seenStore(on)
+    const w = world(on, 101, false)
+    w.refuseClear = true
+    await start($, w)
+    await slash($, 'threshold 400k')
+    await handedOff($, w)
+    await w.clock.settle()
+    await slash($, 'off')
+    w.refuseClear = false
+    await w.clock.advance(5_000)
+    expect(w.clears).toBe(1)
+    expect(stashed.map(v => (v as { overrides?: unknown }).overrides)).toEqual([
+      { threshold: 400_000 },
+      { threshold: 400_000, isOff: true },
+    ])
+    expect(w.kept.get('overrides')).toEqual({ threshold: 400_000, isOff: true })
+    expect([...w.env]).toEqual([])
+  })
+
+  test('off typed between the clear and the resume stays off', async ($, on) => {
+    const w = world(on, 101)
+    w.keepId = true
+    await start($, w)
+    await slash($, 'threshold 400k')
+    await handedOff($, w)
+    await w.clock.settle()
+    expect(w.clears).toBe(1)
+    await slash($, 'off')
+    // The clear's new session is there now: the resume claims the record.
+    w.sessionId = 's2'
+    await w.clock.advance(5_000)
+    expect(w.submitted.at(-1)?.text).toContain('fresh session continuing')
+    expect(w.kept.get('overrides')).toEqual({ threshold: 400_000, isOff: true })
+    expect([...w.env]).toEqual([])
+  })
+
+  test('the plugin turned off in a running session gives the window back; a /clear does not', TOKENS, async ($, on) => {
+    const w = world(on, 10)
+    on('session.end', () => ({ sessionId: 's1' }) as never)
+    await start($, w)
+    await $.session.end({ reason: 'clear' } as never)
+    expect(w.env.get(WINDOW_VAR)).toBe('572000')
+    await $.session.end({ reason: 'unload' } as never)
+    expect([...w.env]).toEqual([])
   })
 })

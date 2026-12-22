@@ -182,10 +182,12 @@ percentage in the status line and in `/context` is of that window.
   uses its own maximum and hands off at 70% of it: at 140k with a 200k
   context, at 700k at most with 1M. `/handoff` says so when that is the case.
 - Your settings aren't touched. The plugin sets
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` for the running session only, so sizes you
-  saved with `/autocompact` are ignored meanwhile, and `/autocompact` can't
-  change the window. Subagents get the same window.
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the running session, so sizes you saved
+  with `/autocompact` are ignored meanwhile, and `/autocompact` can't change
+  the window. Subagents get the same window, and so does a `claude` started
+  from the session, unless it has the plugin too.
 - `/handoff off`, or a threshold in percent, gives you your own window back.
+  If the context is fuller than that window allows, Claude Code compacts it.
 
 ## `/handoff`
 

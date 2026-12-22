@@ -6,7 +6,7 @@
  */
 
 import { isUnderWay, type Phase } from './machine'
-import { MAX_THRESHOLD, MIN_THRESHOLD, MIN_TOKENS, clampThreshold, nameOf, percentAt, readThreshold } from './threshold'
+import { MAX_THRESHOLD, MIN_THRESHOLD, MIN_TOKENS, clampThreshold, nameOf, nameWhileOff, percentAt, readThreshold } from './threshold'
 
 /** What `/handoff <args>` asks for. An order for the threshold without one asks what it is. */
 export type Order =
@@ -57,19 +57,28 @@ export type Standing = {
   isOwnThreshold: boolean
   /** The context fill now; undefined when it could not be read. */
   percent?: number
-  /** The window sized for a threshold in tokens, as the model has it; undefined for a percentage, or while off. */
+  /** The context's tokens now; undefined when not measured. */
+  tokens?: number
+  /** For a threshold in tokens: the window in force; while off, the one it would get. */
   window?: number
 }
 
 const ON_AGAIN = '`/handoff on` turns it back on.'
 
+/** The threshold as an answer names it. */
+function thresholdName(s: Standing): string {
+  return (s.isOff ? nameWhileOff(s.threshold, s.window)?.name : undefined) ?? nameOf(s.threshold, s.window)
+}
+
 function nowOf(s: Standing): string {
+  const whileOff = s.isOff ? nameWhileOff(s.threshold, s.window, s.tokens) : undefined
+  if (whileOff !== undefined) return whileOff.now
   if (s.percent === undefined) return ''
   return s.percent >= percentAt(s.threshold) ? ` (now ${s.percent}%, past it already)` : ` (now ${s.percent}%)`
 }
 
 function whenOf(s: Standing): string {
-  return `hands off when the context reaches ${nameOf(s.threshold, s.window)}${nowOf(s)}`
+  return `hands off when the context reaches ${thresholdName(s)}${nowOf(s)}`
 }
 
 export function offAnswer(args: { wasOff: boolean; phase: Phase }): string {
@@ -88,13 +97,13 @@ export function onAnswer(args: { wasOn: boolean } & Standing): string {
 export function thresholdAnswer(order: Extract<Order, { kind: 'threshold' }>, s: Standing): string {
   if (order.threshold === undefined) {
     const from = s.isOwnThreshold ? 'set for this session' : 'from your settings'
-    if (s.isOff) return `off for this session (\`/handoff on\` turns it on); its threshold is ${nameOf(s.threshold)}${nowOf(s)}, ${from}`
+    if (s.isOff) return `off for this session (\`/handoff on\` turns it on); its threshold is ${thresholdName(s)}${nowOf(s)}, ${from}`
     return `${whenOf(s)}, ${from}`
   }
   const isLowest = s.threshold === MIN_THRESHOLD || s.threshold === MIN_TOKENS
   const bound = !order.isClamped ? '' : isLowest ? ', the lowest it goes' : ', the highest it goes'
   const off = s.isOff ? '. The plugin is off for this session; `/handoff on` turns it on.' : ''
-  return `threshold for this session: ${nameOf(s.threshold, s.window)}${bound}${nowOf(s)}${off}`
+  return `threshold for this session: ${thresholdName(s)}${bound}${nowOf(s)}${off}`
 }
 
 /** What each form of `/handoff` does, one markdown list item a line. */
@@ -113,9 +122,9 @@ function standingLine(s: Standing & { phase: Phase }): string {
   if (s.phase === 'clearing') return 'a handoff is under way — the session is about to be cleared and resumed'
   if (isUnderWay(s.phase)) return 'a handoff is under way — Claude is finishing the step it is on and writing the handoff file'
   const from = s.isOwnThreshold ? 'set for this session' : 'from your settings'
-  if (s.isOff) return `off for this session — its threshold is ${nameOf(s.threshold)}${nowOf(s)}, ${from}`
+  if (s.isOff) return `off for this session — its threshold is ${thresholdName(s)}${nowOf(s)}, ${from}`
   if (s.phase === 'stood_down') {
-    return `stood down — this session is left to compaction until the context drops below ${nameOf(s.threshold, s.window)}${s.percent === undefined ? '' : ` (now ${s.percent}%)`}`
+    return `stood down — this session is left to compaction until the context drops below ${thresholdName(s)}${s.percent === undefined ? '' : ` (now ${s.percent}%)`}`
   }
   return `on — ${whenOf(s)}, ${from}`
 }

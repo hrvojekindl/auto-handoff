@@ -138,6 +138,24 @@ describe('/handoff, the answers', () => {
     expect(thresholdAnswer({ kind: 'threshold' }, s)).toContain('140k tokens, 70% of the 200k window, which is too small for 400k')
   })
 
+  test('a threshold in tokens while off: the fill in tokens too, the window being the person\'s own', () => {
+    const s = { ...ON, isOff: true, threshold: 400_000, percent: 75, tokens: 300_000, window: 572_000 }
+    expect(thresholdAnswer({ kind: 'threshold' }, s)).toBe(
+      'off for this session (`/handoff on` turns it on); its threshold is 400k tokens (now 300k), from your settings',
+    )
+    expect(helpAnswer({ ...s, phase: 'armed' })).toContain('its threshold is 400k tokens (now 300k), from your settings')
+    expect(thresholdAnswer({ kind: 'threshold', threshold: 400_000 }, s)).toContain('threshold for this session: 400k tokens (now 300k).')
+    expect(thresholdAnswer({ kind: 'threshold' }, { ...s, tokens: 420_000 })).toContain('400k tokens (now 420k, past it already)')
+    expect(thresholdAnswer({ kind: 'threshold' }, { ...s, percent: undefined, tokens: undefined })).toContain('400k tokens, from')
+  })
+
+  test('a threshold in tokens while off, on a model too small for it: what it would hand off at', () => {
+    const s = { ...ON, isOff: true, threshold: 400_000, percent: 75, tokens: 150_000, window: 200_000 }
+    expect(thresholdAnswer({ kind: 'threshold' }, s)).toContain(
+      '140k tokens, 70% of the 200k window, which is too small for 400k (now 150k, past it already)',
+    )
+  })
+
   test('a threshold in tokens under 100k says where it went', () => {
     const text = thresholdAnswer({ kind: 'threshold', threshold: 100_000, isClamped: true }, { ...ON, threshold: 100_000 })
     expect(text).toContain('100k tokens, 70% of the window, the lowest it goes')

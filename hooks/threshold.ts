@@ -75,13 +75,35 @@ function short(tokens: number): string {
 
 /**
  * A threshold as an answer names it. Tokens come with the percentage the
- * status line shows there, and, where the window in force (`window`) is too
- * small for them, as what it hands off at instead.
+ * status line shows there, and, where the window (`window`) is not the one
+ * they need, as what it hands off at instead.
  */
 export function nameOf(threshold: number, window?: number): string {
   const wanted = windowFor(threshold)
   if (wanted === undefined) return `${threshold}%`
-  if (window === undefined || window >= wanted) return `${short(threshold)} tokens, ${TOKENS_PERCENT}% of the window`
-  const reached = short((window * TOKENS_PERCENT) / 100)
-  return `${reached} tokens, ${TOKENS_PERCENT}% of the ${short(window)} window, which is too small for ${short(threshold)}`
+  if (window === undefined || window === wanted) return `${short(threshold)} tokens, ${TOKENS_PERCENT}% of the window`
+  const why = window < wanted ? 'is too small' : 'could not be sized'
+  return `${short(reachedIn(window))} tokens, ${TOKENS_PERCENT}% of the ${short(window)} window, which ${why} for ${short(threshold)}`
+}
+
+/** The tokens at which a token threshold hands off in `window`. */
+function reachedIn(window: number): number {
+  return (window * TOKENS_PERCENT) / 100
+}
+
+/**
+ * A threshold in tokens as an answer names it while the plugin is off, with
+ * the context's `tokens` now: in tokens alone, since the window, and so the
+ * percentage on the status line, is the person's own. `window` is the one the
+ * threshold would get. Undefined for a percentage.
+ */
+export function nameWhileOff(threshold: number, window?: number, tokens?: number): { name: string; now: string } | undefined {
+  const wanted = windowFor(threshold)
+  if (wanted === undefined) return undefined
+  const isShort = window !== undefined && window < wanted
+  const at = isShort ? reachedIn(window) : threshold
+  return {
+    name: isShort ? nameOf(threshold, window) : `${short(threshold)} tokens`,
+    now: tokens === undefined ? '' : ` (now ${short(tokens)}${tokens >= at ? ', past it already' : ''})`,
+  }
 }
